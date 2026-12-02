@@ -1,0 +1,1 @@
+The code directory *must* contain a README file with information about where to find the source as well as the test codes (or in case you send the whole project, the README file explains how the project is structured and instruction on how to run the code).
