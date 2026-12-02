@@ -1,5 +1,6 @@
-# Ignore Course Documents
+# Ignore Course Documents and Notes
 CS411-*.pdf
+notes.md
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

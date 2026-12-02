@@ -23,11 +23,10 @@ Measurable targets for each attribute are defined as non-functional requirements
 **Rationale:** The system stores highly sensitive data such as salaries, contracts and performance evaluations. It is used by eight different roles, and candidates access it from outside the company. Unauthorized access would harm both employees and the company.
 
 **How we achieve it:**
-- Authentication with password hashing (bcrypt) and token-based sessions (JWT).
+- Authentication with password hashing (bcrypt) and token-based sessions (JWT) stored in `httpOnly` cookies that client-side scripts cannot read.
 - Role-based access control (RBAC) checked on every endpoint, following the principle of least privilege (e.g. a recruiter cannot see salaries).
 - Input validation on all requests and ORM-based database access to prevent injection attacks.
-- Account lockout after repeated failed login attempts.
-
+    
 ### 2. Data Privacy
 
 **Rationale:** Personal data must be processed in compliance with data protection laws (KVKK / GDPR), which is a key expectation of the Data Protection Officer. Unlike security, which asks *who can access the system*, privacy asks *how personal data is handled* once it is accessed.
@@ -74,7 +73,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 **Rationale:** The product is described as having an API-first architecture. Customers need to connect the HRM system to their existing tools, such as ERP and accounting software.
 
 **How we achieve it:**
-- Every feature is exposed through a REST API, which is also used by our own user interface.
+- Every feature is exposed through a REST API. Our own web front end is just another client of this API, so anything a user can do in the UI, an external system can also do.
 - Automatically generated OpenAPI (Swagger) documentation.
 - Data export in CSV and JSON formats.
 
@@ -97,6 +96,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 **Rationale:** The software must be tested against its requirements, and calculations such as payroll must be verifiable.
 
 **How we achieve it:**
-- Business logic lives in the service layer and can be tested independently of the web layer.
+- Business logic lives in the service layer and can be tested independently of the HTTP layer.
+- Because the front end uses the same REST API, API tests verify the same behavior that users trigger through the UI.
 - Automated tests with pytest using an in-memory SQLite database.
 - Each test refers to the requirement ID it verifies.
