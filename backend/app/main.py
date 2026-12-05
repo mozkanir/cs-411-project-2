@@ -34,6 +34,15 @@ from app.platform.privacy import configure_encryption, derive_key
 from app.platform.users import handlers as user_handlers
 from app.platform.users import router as users_router
 from app.platform.users import service as users_service
+from app.talent.career import router as career_router
+from app.talent.competencies import router as competencies_router
+from app.talent.learning import router as learning_router
+from app.talent.onboarding import handlers as onboarding_handlers
+from app.talent.onboarding import router as onboarding_router
+from app.talent.onboarding import service as onboarding_service
+from app.talent.performance import router as performance_router
+from app.talent.recruitment import router as recruitment_router
+from app.talent.recruitment import service as recruitment_service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -53,6 +62,7 @@ def register_event_subscriptions() -> None:
     bus.clear()
     notification_handlers.register(bus)
     user_handlers.register(bus)
+    onboarding_handlers.register(bus)  # employee.hired / employee.terminated → checklists (AD-10)
 
 
 def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
@@ -67,6 +77,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         with database.session_factory() as db:
             users_service.ensure_bootstrap_admin(db, settings)
             leave_service.ensure_default_leave_types(db, settings)
+            recruitment_service.anonymize_expired(db, settings)  # NFR-PRV-07
+            onboarding_service.ensure_default_templates(db)  # FR-TAL-07
         yield
 
     app = FastAPI(title=settings.app.name, version="0.1.0", lifespan=lifespan)
@@ -88,6 +100,13 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.include_router(payroll_router.router)
     app.include_router(requests_router.router)
     app.include_router(team_router.router)
+    # Module 2 – Talent Acquisition & Development
+    app.include_router(competencies_router.router)
+    app.include_router(recruitment_router.router)
+    app.include_router(onboarding_router.router)
+    app.include_router(performance_router.router)
+    app.include_router(learning_router.router)
+    app.include_router(career_router.router)
 
     # Static front end, mounted last so that /api routes take precedence.
     if settings.frontend_path.is_dir():
