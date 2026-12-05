@@ -3,8 +3,9 @@
 CS411 Software Architecture, Project #2 (Bilkent University).
 
 This repository contains the **platform** (users, roles, sign-in, audit log, notifications)
-and **Module 1 – Core HR** (organization, employees, attendance, leave, payroll and
-self-service). Modules 2–4 are built by the other team members on top of the same platform.
+**Module 1 – Core HR** (organization, employees, attendance, leave, payroll and
+self-service) and **Module 2 – Talent** (competencies, recruitment, onboarding, performance, learning and career). Modules 3–4
+are built by the other team members on top of the same platform.
 
 The system is a **modular monolith** (AD-1): a Python REST API in `backend/` and a static
 web front end in `frontend/` that only talks to the API (AD-8). See
@@ -28,17 +29,25 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 │   │   ├── config.py, database.py, errors.py, pagination.py
 │   │   ├── seed.py           demo data generator
 │   │   ├── platform/         auth, users, audit, notifications, events, privacy, health
-│   │   └── core_hr/          Module 1
-│   │       ├── organization/ departments and positions
-│   │       ├── employees/    records, contracts, job history, qualifications, documents
-│   │       ├── attendance/   check-in/out, corrections, work arrangements
-│   │       ├── leave/        leave types, balances, requests
-│   │       ├── payroll/      salary components, payroll runs, payslips, statutory report
-│   │       ├── requests/     general HR requests
-│   │       └── team/         the manager's team view
+│   │   ├── core_hr/          Module 1
+│   │   │   ├── organization/ departments and positions
+│   │   │   ├── employees/    records, contracts, job history, qualifications, documents
+│   │   │   ├── attendance/   check-in/out, corrections, work arrangements
+│   │   │   ├── leave/        leave types, balances, requests
+│   │   │   ├── payroll/      salary components, payroll runs, payslips, statutory report
+│   │   │   ├── requests/     general HR requests
+│   │   │   └── team/         the manager's team view
+│   │   └── talent/           Module 2 (see docs/talent_interface.md)
+│   │       ├── competencies/ competency catalog, required and assessed levels
+│   │       ├── recruitment/  requisitions, postings, careers page, applications, interviews, hiring
+│   │       ├── onboarding/   onboarding and offboarding checklists (event subscriber)
+│   │       ├── performance/  review cycles, goals, appraisals, 360° and continuous feedback
+│   │       ├── learning/     trainings, enrollments, skill gaps and recommendations
+│   │       └── career/       career paths, 9-box talent review, succession planning
 │   └── tests/                automated tests (pytest)
 │       ├── platform/         platform requirements
 │       ├── core_hr/          Module 1 requirements
+│       ├── talent/           Module 2 requirements
 │       ├── test_architecture.py   endpoint protection and module boundaries
 │       └── test_performance.py    5,000-employee performance tests
 └── frontend/                 HTML pages, assets/css/app.css, assets/js (Alpine.js)
@@ -97,6 +106,7 @@ the password `demo12345`:
 | `executive@hrm.demo` | employee, executive, manager | Chief Executive Officer |
 | `recruiter@hrm.demo` | employee, recruiter | Recruiter |
 | `admin@hrm.local` | admin (password `admin12345`) | System administrator |
+| `candidate@hrm.demo` | candidate | External job applicant with an upcoming interview (Module 2) |
 
 ### Configuration
 
@@ -112,6 +122,7 @@ cd backend
 uv run pytest                    # all tests (about 45 seconds)
 uv run pytest -m "not perf"      # without the 5,000-employee performance tests
 uv run pytest tests/core_hr      # one area
+uv run pytest tests/talent       # Module 2
 ```
 
 Test names start with the requirement they verify, e.g.
