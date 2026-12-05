@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competencies · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .req-row { display: grid; grid-template-columns: 1fr 180px 36px; gap: 10px; align-items: center; margin-bottom: 8px; }
+  </style>
+</head>
+<body data-page="competencies" data-roles="hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="competenciesPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Talent</div><h1>Competencies</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'catalog' && 'on'" @click="tab = 'catalog'">Catalog</button>
+          <button :class="tab === 'positions' && 'on'" @click="tab = 'positions'; loadPositions()">Position requirements</button>
+        </div>
+        <button class="btn" x-show="tab === 'catalog'" @click="openEdit(null)">New competency</button>
+      </div>
+    </div>
+
+    <article class="card flush rise" x-show="tab === 'catalog'">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Competency</th><th>Category</th><th>Description</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="c in catalog" :key="c.id">
+          <tr><td><b x-text="c.name"></b></td><td><span class="chip" x-text="c.category"></span></td>
+            <td class="muted" x-text="c.description || '—'"></td>
+            <td class="right"><button class="btn light sm" @click="openEdit(c)">Edit</button>
+              <button class="btn danger sm" @click="remove(c)">Delete</button></td></tr>
+        </template></tbody>
+      </table></div>
+      <div class="empty" x-show="loaded && !catalog.length"><b>The catalog is empty</b>Add the skills your company cares about.</div>
+    </article>
+
+    <section class="bento" x-show="tab === 'positions'">
+      <article class="card span-5 rise">
+        <div class="card-head"><h3>Position</h3></div>
+        <select class="input" x-model.number="positionId" @change="loadRequirements()">
+          <option value="">Choose a position</option>
+          <template x-for="p in positions" :key="p.id"><option :value="p.id" x-text="`${p.title} · ${p.department_name}`"></option></template>
+        </select>
+        <p class="muted" style="font-size:12.5px; margin-top:12px">Required levels are used for the match score of applicants,
+          for employees' skill gaps and for career paths.</p>
+      </article>
+      <article class="card span-7 rise" x-show="positionId">
+        <div class="card-head"><h3>Required levels</h3><button class="link-btn" @click="rows.push({ competency_id: '', level: 3 })">+ Add competency</button></div>
+        <template x-for="(r, i) in rows" :key="i">
+          <div class="req-row">
+            <select class="input" x-model.number="r.competency_id">
+              <option value="">Competency</option>
+              <template x-for="c in catalog" :key="c.id"><option :value="c.id" x-text="c.name"></option></template>
+            </select>
+            <select class="input" x-model.number="r.level">
+              <template x-for="(label, value) in TALENT.levels" :key="value"><option :value="value" x-text="`${value} · ${label}`"></option></template>
+            </select>
+            <button class="icon-btn" type="button" @click="rows.splice(i, 1)" aria-label="Remove">✕</button>
+          </div>
+        </template>
+        <div class="empty" style="padding:20px" x-show="!rows.length">No requirements yet.</div>
+        <div class="modal-foot" style="margin-top:6px"><button class="btn" :disabled="busy" @click="saveRequirements()">Save requirements</button></div>
+      </article>
+    </section>
+
+    <div class="modal-backdrop fade-in" x-show="modal" x-cloak @keydown.escape.window="modal = false" @click.self="modal = false">
+      <form class="modal" @submit.prevent="save" novalidate>
+        <h2 x-text="form.id ? 'Edit competency' : 'New competency'"></h2>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="Python"></div>
+        <div class="field"><label>Category</label><input class="input" x-model="form.category" list="categories" placeholder="Technical">
+          <datalist id="categories"><template x-for="c in categories" :key="c"><option :value="c"></option></template></datalist></div>
+        <div class="field"><label>Description <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.description"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = false">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function competenciesPage() {
+    return {
+      TALENT, tab: 'catalog', catalog: [], loaded: false, positions: [], positionId: '', rows: [],
+      modal: false, form: {}, busy: false, error: '',
+      get categories() { return [...new Set(this.catalog.map((c) => c.category))]; },
+      async init() { await window.session; await this.load(); },
+      async load() { this.catalog = await api.get('/api/competencies'); this.loaded = true; },
+      async loadPositions() { if (!this.positions.length) this.positions = await api.get('/api/positions'); },
+      async loadRequirements() {
+        if (!this.positionId) return;
+        const reqs = await api.get(`/api/competencies/positions/${this.positionId}`);
+        this.rows = reqs.map((r) => ({ competency_id: r.competency_id, level: r.level }));
+      },
+      async saveRequirements() {
+        const items = this.rows.filter((r) => r.competency_id);
+        this.busy = true;
+        try {
+          await api.request('PUT', `/api/competencies/positions/${this.positionId}`, { items });
+          Alpine.store('toast').show('Requirements saved');
+          await this.loadRequirements();
+        } catch (err) { Alpine.store('toast').error(err); } finally { this.busy = false; }
+      },
+      openEdit(c) {
+        this.form = c ? { ...c } : { name: '', category: '', description: '' };
+        this.error = ''; this.modal = true;
+      },
+      async save() {
+        const body = { name: this.form.name, category: this.form.category, description: this.form.description || null };
+        this.busy = true; this.error = '';
+        try {
+          if (this.form.id) await api.patch(`/api/competencies/${this.form.id}`, body); else await api.post('/api/competencies', body);
+          Alpine.store('toast').show('Competency saved');
+          this.modal = false; await this.load();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+      async remove(c) {
+        if (!confirm(`Delete "${c.name}"?`)) return;
+        try { await api.delete(`/api/competencies/${c.id}`); Alpine.store('toast').show('Competency deleted'); await this.load(); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

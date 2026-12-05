@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open jobs · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+    .job { display: flex; flex-direction: column; gap: 10px; }
+    .job h3 { margin: 0; font-size: 16.5px; letter-spacing: -0.02em; }
+    .job .meta { color: var(--ink-3); font-size: 13px; }
+    .job .desc { color: var(--ink-2); font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .job .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  </style>
+</head>
+<body data-page="jobs" data-roles="employee">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="jobsPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Internal mobility</div><h1>Open jobs</h1></div>
+      <div class="actions">
+        <form class="input-wrap" @submit.prevent="load()" style="min-width:260px">
+          <input class="input" x-model="query" placeholder="Search jobs" @input.debounce.300ms="load()">
+        </form>
+        <a class="btn light" href="/my-applications.html">My applications</a>
+      </div>
+    </div>
+
+    <p class="muted" style="margin:-8px 0 18px">Apply for a new role inside the company. Your manager-assessed skills are
+      sent with your application, so <a href="/skills.html">keep them up to date</a>.</p>
+
+    <div class="jobs">
+      <template x-for="job in jobs" :key="job.id">
+        <article class="card job rise">
+          <span class="chip" style="align-self:flex-start" x-text="job.department_name"></span>
+          <h3 x-text="job.title"></h3>
+          <div class="meta" x-text="`${job.location || 'Flexible location'} · ${job.employment_type} · posted ${fmt.ago(job.published_at)}`"></div>
+          <div class="desc" x-text="job.description"></div>
+          <div class="chips">
+            <template x-for="r in job.requirements" :key="r.competency_id">
+              <span class="chip blue" x-text="`${r.competency_name} ${r.level}/5`"></span>
+            </template>
+          </div>
+          <div class="foot">
+            <span class="muted" style="font-size:12.5px" x-text="job.closes_on ? `Apply by ${fmt.date(job.closes_on)}` : 'Open until filled'"></span>
+            <span class="chip green" x-show="job.applied">Applied</span>
+            <button class="btn sm" x-show="!job.applied" @click="openApply(job)">Apply</button>
+          </div>
+        </article>
+      </template>
+    </div>
+    <div class="card empty" x-show="loaded && !jobs.length"><b>No internal openings right now</b>New internal jobs will appear here.</div>
+
+    <div class="modal-backdrop fade-in" x-show="selected" x-cloak @keydown.escape.window="selected = null" @click.self="selected = null">
+      <form class="modal" @submit.prevent="apply" novalidate>
+        <h2 x-text="selected && `Apply: ${selected.title}`"></h2>
+        <p class="sub">The recruiter sees your profile, your assessed skills and this note. Your manager is not told by the system.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Why are you interested? <span class="muted">(optional)</span></label>
+          <textarea class="input" rows="4" x-model="note"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="selected = null">Cancel</button>
+          <button class="btn" :disabled="busy">Send application</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function jobsPage() {
+    return {
+      jobs: [], loaded: false, query: '', selected: null, note: '', busy: false, error: '',
+      async init() { await window.session; await this.load(); },
+      async load() {
+        this.jobs = await api.get('/api/postings/internal', { q: this.query.trim() });
+        this.loaded = true;
+      },
+      openApply(job) { this.selected = job; this.note = ''; this.error = ''; },
+      async apply() {
+        this.busy = true; this.error = '';
+        try {
+          await api.post(`/api/postings/${this.selected.id}/apply`, { cover_letter: this.note || null });
+          Alpine.store('toast').show('Application sent');
+          this.selected = null;
+          await this.load();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

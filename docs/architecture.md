@@ -78,6 +78,36 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
   - An `httpOnly` cookie cannot be read by JavaScript, which protects the token against cross-site scripting attacks (Security).
 - **Trade-off:** Some JavaScript is needed to render pages from API data, and the visual rendering in the browser is not covered by the automated API tests; it is verified manually.
 
+### AD-9: Hiring goes through the Core HR service in one transaction
+- **Decision:** The talent module never writes Core HR tables. A hiring decision first updates the application and the requisition in the current database session, then calls `core_hr.employees.service.create_employee`. That function publishes `employee.hired` and commits, so the onboarding checklist created by the subscriber is saved in the same transaction. If any step fails, nothing is saved. An accepted internal application uses `update_employee` in the same way, so Core HR records the job history.
+- **Rationale:** Core HR stays the single source of truth for employees and keeps its own rules (seat limits, manager loops, account creation) in one place (Modifiability, AD-3). One transaction guarantees that a hire is never half-done (Reliability, NFR-REL-03).
+- **Trade-off:** The talent module depends on the order of steps inside the Core HR service (publish before commit); a test checks this behavior.
+
+### AD-10: Onboarding and offboarding as event subscribers
+- **Decision:** The onboarding sub-module subscribes to `employee.hired` and the offboarding to `employee.terminated`. It creates a checklist from the matching template, with tasks for HR, IT, the manager and the employee.
+- **Rationale:** Core HR does not know that onboarding exists, so a hire made by HR directly or by a recruiter through the pipeline starts onboarding in the same way. New reactions (e.g. Module 4 workflows) can subscribe to the same events without changes to Core HR (Modifiability).
+- **Trade-off:** If the subscriber fails, the hire is still saved but has no checklist (the bus isolates failures, AD-4); HR can create the checklist by hand.
+
+### AD-11: One recruitment pipeline for external and internal candidates
+- **Decision:** Internal mobility does not have its own process. An employee applies to an internal posting, and the application moves through the same stages, interviews and scorecards as an external one. Only the final step differs: a transfer instead of a new employee.
+- **Rationale:** Less code and one set of rules to test (Modifiability, Testability); recruiters use one screen for all candidates (Usability).
+- **Trade-off:** An application has two kinds of applicant (a candidate account or an employee), so some fields are optional.
+
+### AD-12: A shared competency catalog owned by the talent module
+- **Decision:** The talent module owns the competency catalog, the required levels per position and the assessed levels per employee. Recruitment (match score), learning (skill gaps), career paths and Module 3 (skills intelligence) all read it through `talent.competencies.service`.
+- **Rationale:** One definition of a skill and its levels makes match scores, skill gaps and analytics comparable (Modifiability). Data is entered once.
+- **Trade-off:** Several features depend on this sub-module, so it is built first and its interface must stay stable.
+
+### AD-13: Screening behind a replaceable strategy
+- **Decision:** The match score is calculated by a `Screener` interface. The default implementation is rule-based: it compares the applicant's skills with the position's required competency levels. Module 4 can register an AI-based screener without changes to the recruitment code (Strategy pattern).
+- **Rationale:** A simple, explainable score is available now; a better one can replace it later (Modifiability). A rule-based score can be checked in tests (Testability) and explained to candidates and the Data Protection Officer (human oversight of automated decisions).
+- **Trade-off:** The rule-based score only sees the skills the applicant lists, not the full CV text.
+
+### AD-14: Pipeline stages as a state machine; privacy rules in the service layer
+- **Decision:** Application stages and their allowed transitions (e.g. `hired` and `rejected` are final) are defined in configuration and checked in one service function, which records every change. Privacy rules of Module 2 are enforced in the service layer: the 3-reviewer anonymity threshold for 360° feedback, the recruiter's lack of access to salaries, and the anonymization of rejected candidates after the retention period.
+- **Rationale:** Invalid transitions are impossible from any client, including external systems (Reliability, Interoperability). Rules in the service layer cannot be skipped by a new endpoint or page (Security, Data Privacy).
+- **Trade-off:** Changing the stages needs a configuration change and a restart.
+
 ---
 
 ## 3. Module Views
@@ -99,6 +129,7 @@ graph TD
 
     PLT --> P1[auth] & P2[users] & P3[audit] & P4[notifications] & P5[events]
     CORE --> C1[employees] & C2[organization] & C3[attendance] & C4[payroll] & C5[ess]
+    TAL --> T0[competencies] & T1[recruitment] & T2[onboarding] & T3[performance] & T4[learning] & T5[career]
 ```
 
 | Module | Responsibility |
@@ -109,6 +140,17 @@ graph TD
 | `talent` | Module 2 – Talent Acquisition & Development |
 | `analytics` | Module 3 – People Analytics & Workforce Intelligence |
 | `ai` | Module 4 – AI-Powered HR Experience & Process Automation |
+
+The `talent` module (Module 2) is divided into six sub-modules:
+
+| Sub-module | Responsibility | Feature | Requirements |
+|---|---|---|---|
+| `talent.competencies` | Competency catalog, required levels per position, assessed levels per employee | 2.2.4 (shared) | FR-TAL-13 |
+| `talent.recruitment` | Requisitions, postings, public careers page, applications, screening, pipeline, interviews, hiring | 2.2.1 | FR-TAL-01…06 |
+| `talent.onboarding` | Checklist templates, onboarding and offboarding checklists and tasks | 2.2.2 | FR-TAL-07, 08 |
+| `talent.performance` | Review cycles, goals, appraisals, 360° feedback, continuous feedback | 2.2.3 | FR-TAL-09…12 |
+| `talent.learning` | Training programs, enrollments, skill gaps, recommendations | 2.2.4 | FR-TAL-14, 15 |
+| `talent.career` | Career paths, potential, 9-box grid, critical positions, successors | 2.2.5 | FR-TAL-16…18 |
 
 ### 3.2 Uses Style
 
@@ -132,6 +174,24 @@ graph LR
 ```
 
 This dependency order also defines the implementation order: `platform` → `core_hr` → `talent` → `analytics` → `ai`.
+
+Inside `talent`, the sub-modules use each other as follows. `competencies` is used by most others (AD-12); `career` uses `performance` (ratings for the 9-box grid) and `recruitment` (open internal jobs, AD-11). There are no cycles, so the sub-modules were built in the order competencies → recruitment → onboarding → performance → learning → career. Dashed arrows go to Core HR and use only its services or events (AD-3).
+
+```mermaid
+graph LR
+    REC[recruitment] --> COMP[competencies]
+    LRN[learning] --> COMP
+    CAR[career] --> COMP
+    CAR --> PERF[performance]
+    CAR --> REC
+    COMP -. service .-> EMP[core_hr.employees]
+    REC -. service .-> EMP
+    REC -. service .-> ORG[core_hr.organization]
+    ONB[onboarding] -. events + service .-> EMP
+    PERF -. service .-> EMP
+    LRN -. "service (qualifications)" .-> EMP
+    CAR -. service .-> ORG
+```
 
 ### 3.3 Layered Style
 
@@ -336,6 +396,211 @@ erDiagram
     }
 ```
 
+### 3.7 Data Model of Module 2
+
+The tables of the `talent` module, grouped by sub-module. Foreign keys to `positions`, `employees` and `users` point to tables owned by Core HR and the platform; the talent module reads them only through their services (AD-3).
+
+```mermaid
+erDiagram
+    competencies ||--o{ position_competencies : "required by"
+    competencies ||--o{ employee_competencies : "assessed in"
+    positions ||--o{ position_competencies : requires
+    employees ||--o{ employee_competencies : has
+
+    positions ||--o{ job_requisitions : "opened for"
+    job_requisitions ||--o| job_postings : "published as"
+    job_postings ||--o{ applications : receives
+    users |o--o{ applications : "candidate"
+    employees |o--o{ applications : "internal applicant"
+    applications ||--o{ stage_changes : records
+    applications ||--o{ interviews : has
+    interviews ||--o{ scorecards : "rated in"
+
+    checklist_templates ||--o{ template_tasks : contains
+    employees ||--o{ checklists : has
+    checklists ||--o{ checklist_tasks : contains
+
+    review_cycles ||--o{ goals : contains
+    review_cycles ||--o{ reviews : contains
+    employees ||--o{ goals : owns
+    goals ||--o{ key_results : "measured by"
+    employees ||--o{ reviews : "reviewed in"
+    reviews ||--o{ feedback_requests : "360 for"
+    employees ||--o{ feedback_notes : receives
+
+    training_programs ||--o{ training_competencies : develops
+    competencies ||--o{ training_competencies : "developed by"
+    training_programs ||--o{ enrollments : has
+    employees ||--o{ enrollments : attends
+
+    career_paths ||--o{ career_path_steps : "made of"
+    positions ||--o{ career_path_steps : "step in"
+    employees ||--o{ potential_ratings : "rated in"
+    positions ||--o| critical_positions : "marked as"
+    critical_positions ||--o{ successors : has
+    employees ||--o{ successors : "nominated as"
+
+    competencies {
+        string name UK
+        string category
+    }
+    position_competencies {
+        int position_id FK
+        int competency_id FK
+        int required_level "1-5"
+    }
+    employee_competencies {
+        int employee_id FK
+        int competency_id FK
+        int level "1-5"
+        int assessed_by_id FK
+    }
+    job_requisitions {
+        int position_id FK
+        int requested_by_id FK
+        int seats
+        string status
+    }
+    job_postings {
+        int requisition_id FK
+        string title
+        string visibility "internal, external, both"
+        string status
+        date closes_on
+    }
+    applications {
+        int posting_id FK
+        int candidate_user_id FK
+        int employee_id FK
+        string full_name
+        string email
+        string cv_storage_key
+        text skills
+        decimal match_score
+        string stage
+        datetime anonymized_at
+    }
+    stage_changes {
+        int application_id FK
+        string from_stage
+        string to_stage
+        int changed_by_id FK
+    }
+    interviews {
+        int application_id FK
+        datetime scheduled_at
+        string status
+    }
+    scorecards {
+        int interview_id FK
+        int interviewer_id FK
+        text ratings
+        string recommendation
+    }
+    checklist_templates {
+        string kind "onboarding, offboarding"
+        string name
+    }
+    template_tasks {
+        int template_id FK
+        string title
+        string responsible "hr, it, manager, employee"
+        int due_offset_days
+    }
+    checklists {
+        int employee_id FK
+        string kind
+        date start_date
+        string status
+    }
+    checklist_tasks {
+        int checklist_id FK
+        string title
+        string responsible
+        int assignee_user_id FK
+        date due_date
+        datetime completed_at
+    }
+    review_cycles {
+        string name
+        date start_date
+        date end_date
+        string status
+    }
+    goals {
+        int cycle_id FK
+        int employee_id FK
+        string kind "okr, kpi"
+        int weight
+        decimal target_value
+        decimal current_value
+    }
+    key_results {
+        int goal_id FK
+        string title
+        decimal target
+        decimal current
+    }
+    reviews {
+        int cycle_id FK
+        int employee_id FK
+        int self_rating
+        int manager_rating
+        string status
+    }
+    feedback_requests {
+        int review_id FK
+        int reviewer_id FK
+        string relationship
+        int rating
+        text comment
+    }
+    feedback_notes {
+        int to_employee_id FK
+        int from_employee_id FK
+        string kind "recognition, development"
+        text text
+    }
+    training_programs {
+        string title
+        int capacity
+        date start_date
+        string certificate_name
+    }
+    training_competencies {
+        int program_id FK
+        int competency_id FK
+        int level_gained
+    }
+    enrollments {
+        int program_id FK
+        int employee_id FK
+        string status
+    }
+    career_paths {
+        string name
+    }
+    career_path_steps {
+        int path_id FK
+        int position_id FK
+        int step_no
+    }
+    potential_ratings {
+        int employee_id FK
+        string potential "low, medium, high"
+        int rated_by_id FK
+    }
+    critical_positions {
+        int position_id FK, UK
+        string reason
+    }
+    successors {
+        int critical_position_id FK
+        int employee_id FK
+        string readiness "now, 1-2 years, 3+ years"
+    }
+```
+
 ---
 
 ## 4. Component & Connector Views
@@ -346,6 +611,7 @@ erDiagram
 graph LR
     subgraph Presentation Tier
         B[Web Front End<br/>in the browser]
+        C[Public Careers Page<br/>candidates, no sign-in]
         X[External System]
     end
     subgraph Application Tier
@@ -356,10 +622,11 @@ graph LR
     end
     B -- HTTP / REST JSON --> F
     X -- HTTP / REST JSON --> F
+    C -- HTTP / REST JSON<br/>public endpoints only --> F
     F -- SQL via SQLAlchemy --> D
 ```
 
-The front end and external systems are equal clients of the same REST API, which is documented with OpenAPI. The front end's static files (HTML, CSS, JavaScript) are downloaded once and then exchange only JSON data with the API.
+The front end and external systems are equal clients of the same REST API, which is documented with OpenAPI. The public careers page is the only client used by people outside the company: without signing in it can only list published external postings; applying requires a candidate account (NFR-SEC-05). The front end's static files (HTML, CSS, JavaScript) are downloaded once and then exchange only JSON data with the API.
 
 ### 4.2 Publish-Subscribe Style
 
@@ -370,19 +637,33 @@ graph LR
     BUS -- notify --> NOT[platform.notifications]
     BUS -- notify --> WF[ai.workflows]
     BUS -- notify --> TALS[talent.onboarding]
+    BUS -- notify --> ANLS[analytics]
 ```
 
 | Event | Publisher | Subscribers |
 |---|---|---|
-| `employee.hired` | core_hr | notifications (the manager), onboarding *(Module 2)*, workflows *(Module 4)* |
+| `employee.hired` | core_hr | notifications (the manager), talent.onboarding (onboarding checklist), workflows *(Module 4)* |
 | `employee.manager_changed` | core_hr | notifications (the new manager) |
-| `employee.terminated` | core_hr | users (blocks sign-in), notifications (the manager), offboarding *(Module 2)* |
+| `employee.terminated` | core_hr | users (blocks sign-in), notifications (the manager), talent.onboarding (offboarding checklist) |
 | `leave.requested` | core_hr | notifications (the manager) |
 | `leave.approved` | core_hr | notifications (the employee) |
 | `leave.rejected` | core_hr | notifications (the employee) |
 | `payroll.approved` | core_hr | notifications (every employee in the run) |
 | `hr_request.submitted` | core_hr | notifications (every HR user) |
 | `hr_request.resolved` | core_hr | notifications (the employee) |
+| `requisition.submitted` | talent | notifications (every HR user) |
+| `requisition.decided` | talent | notifications (the requesting manager) |
+| `application.submitted` | talent | notifications (every recruiter) |
+| `application.stage_changed` | talent | notifications (the applicant) |
+| `interview.scheduled` | talent | notifications (the interviewers and the applicant) |
+| `candidate.hired` | talent | notifications (the applicant), analytics *(Module 3)* |
+| `checklist.created` | talent | notifications (every HR user) |
+| `checklist.task_assigned` | talent | notifications (the assignee) |
+| `feedback.requested` | talent | notifications (the reviewer) |
+| `review.completed` | talent | notifications (the employee), analytics *(Module 3)* |
+| `feedback.given` | talent | notifications (the employee who received continuous feedback) |
+| `enrollment.requested` | talent | notifications (the employee's manager) |
+| `enrollment.decided` | talent | notifications (the employee) |
 
 ### 4.3 Shared-Data Style
 
@@ -391,6 +672,34 @@ All modules store their data in a single database, which acts as the single sour
 ### 4.4 Pipe-and-Filter Style
 
 *Planned for Module 3: the attrition prediction pipeline (extract → anonymize → build features → train / predict).*
+
+### 4.5 Hiring Flow (Module 2)
+
+This sequence shows how the components cooperate when a recruiter hires an applicant (FR-TAL-06, AD-9, AD-10). All steps run in one database transaction (NFR-REL-03).
+
+```mermaid
+sequenceDiagram
+    actor R as Recruiter
+    participant API as talent.recruitment router
+    participant REC as recruitment service
+    participant EMP as core_hr.employees service
+    participant BUS as Event Bus
+    participant ONB as talent.onboarding
+    participant NOT as platform.notifications
+    participant DB as Database
+
+    R->>API: POST /api/applications/{id}/hire
+    API->>REC: hire(application, position, manager, start date)
+    REC->>DB: application stage = hired, requisition seats filled
+    REC->>EMP: create_employee(...)
+    EMP->>DB: employee, account, job history
+    EMP->>BUS: publish employee.hired
+    BUS->>ONB: create onboarding checklist and tasks
+    BUS->>NOT: notify the manager and the task owners
+    EMP->>DB: commit (everything above together)
+    REC->>BUS: publish candidate.hired
+    API-->>R: 201 Created (employee id)
+```
 
 ---
 
@@ -462,3 +771,9 @@ Dependencies are managed with **uv**. The lock file guarantees that every develo
 | Shared-Data with transactions | Reliability |
 | Deployment | Performance, Reliability |
 | Configuration of business rules (AD-7) | Modifiability |
+| Hiring through the Core HR service in one transaction (AD-9) | Reliability, Modifiability |
+| Onboarding as event subscriber (AD-10) | Modifiability |
+| One pipeline for external and internal candidates (AD-11) | Modifiability, Testability, Usability |
+| Shared competency catalog (AD-12) | Modifiability |
+| Replaceable screening strategy (AD-13) | Modifiability, Testability |
+| Pipeline state machine and service-layer privacy rules (AD-14) | Reliability, Security, Data Privacy |

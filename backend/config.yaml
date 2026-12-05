@@ -38,3 +38,12 @@ payroll:
   income_tax_rate: 0.15
   social_security_rate: 0.14
   overtime_multiplier: 1.5
+
+talent:
+  # Module 2 – Talent Acquisition & Development (NFR-MOD-02)
+  pipeline_stages: [applied, screening, interview, offer]   # "hired" and "rejected" are added automatically
+  scorecard_criteria: ["Technical skills", "Communication", "Problem solving", "Team fit"]
+  max_cv_mb: 5                       # NFR-SEC-05
+  candidate_retention_months: 12     # rejected candidates are anonymized after this period (NFR-PRV-07)
+  feedback_anonymity_threshold: 3    # 360-degree results are shown from this many answers (NFR-PRV-06)
+  high_potential_min_rating: 4       # minimum performance rating for high potential (FR-TAL-17)

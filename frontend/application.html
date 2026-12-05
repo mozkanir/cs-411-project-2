@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Application · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .skill { display: grid; grid-template-columns: 150px 1fr 70px; gap: 12px; align-items: center; padding: 7px 0; font-size: 13.5px; }
+    .meter { position: relative; height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+    .meter i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--ink); }
+    .meter i.need { background: transparent; border-right: 2px solid var(--orange); border-radius: 0; }
+    .meter i.ok { background: var(--green); }
+    .timeline { display: grid; gap: 12px; }
+    .timeline div { display: grid; grid-template-columns: 12px 1fr; gap: 10px; font-size: 13px; }
+    .timeline div::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); margin-top: 5px; }
+    .timeline small { color: var(--ink-3); display: block; }
+    .iv { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 10px; }
+    .iv .cards { display: grid; gap: 8px; margin-top: 10px; }
+    .iv .sc { background: var(--bg); border-radius: var(--r-sm); padding: 10px 12px; font-size: 13px; }
+    .letter { white-space: pre-line; color: var(--ink-2); font-size: 13.5px; }
+    .big-score { font-size: 40px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+    .picked-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  </style>
+</head>
+<body data-page="recruitment" data-roles="recruiter,hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="applicationPage()">
+    <header data-topbar></header>
+    <template x-if="a">
+      <div>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow"><a :href="`/recruitment.html?posting=${a.posting_id}#pipeline`" style="text-decoration:none" x-text="`← ${a.posting_title}`"></a></div>
+            <h1 x-text="a.full_name"></h1>
+            <div class="chips" style="margin-top:8px">
+              <span class="chip" :class="TALENT.stageChip[a.stage]" x-text="TALENT.stageLabel(a.stage)"></span>
+              <span class="chip dark" x-show="a.internal">Internal applicant</span>
+              <span class="chip red" x-show="a.anonymized">Anonymized</span>
+            </div>
+          </div>
+          <div class="actions">
+            <template x-for="s in a.next_stages.filter((s) => s !== 'rejected')" :key="s">
+              <button class="btn light" @click="move(s)" x-text="`Move to ${TALENT.stageLabel(s)}`"></button>
+            </template>
+            <button class="btn light" x-show="a.next_stages.length" @click="openInterview()">Schedule interview</button>
+            <button class="btn danger" x-show="a.next_stages.includes('rejected')" @click="openReject()">Reject</button>
+            <button class="btn lime" x-show="a.can_hire" @click="openHire()">Hire</button>
+          </div>
+        </div>
+
+        <section class="bento">
+          <article class="card span-4 rise">
+            <div class="card-head"><h3>Match score</h3></div>
+            <div class="big-score num" x-text="a.match_score === null ? '—' : `${Math.round(a.match_score)}%`"></div>
+            <p class="muted" style="font-size:12.5px; margin:8px 0 0">Share of the required competency levels the applicant has (rule-based screening).</p>
+          </article>
+          <article class="card span-8 rise">
+            <div class="card-head"><h3>Required competencies</h3><span class="muted" style="font-size:12px">bar: applicant · orange line: required level</span></div>
+            <template x-for="s in a.skill_match" :key="s.competency_id">
+              <div class="skill">
+                <b x-text="s.competency_name"></b>
+                <div class="meter"><i :class="s.gap === 0 && 'ok'" :style="{ width: TALENT.bar(s.current) }"></i><i class="need" :style="{ width: TALENT.bar(s.required) }"></i></div>
+                <span class="muted num" x-text="`${s.current} / ${s.required}`"></span>
+              </div>
+            </template>
+            <div class="empty" style="padding:20px" x-show="!a.skill_match.length">This position has no required competencies yet.</div>
+          </article>
+
+          <article class="card span-4 rise">
+            <div class="card-head"><h3>Contact</h3></div>
+            <div style="display:grid; gap:6px; font-size:13.5px">
+              <span x-text="a.email"></span><span class="muted" x-text="a.phone || 'No phone'"></span>
+              <span class="muted" x-text="`Applied ${fmt.date(a.created_at)}`"></span>
+              <span class="muted" x-text="`Hiring manager: ${a.hiring_manager_name || 'not set'}`"></span>
+            </div>
+            <a class="btn light sm" style="margin-top:14px" x-show="a.has_cv" :href="`/api/applications/${a.id}/cv`" target="_blank">Download CV</a>
+          </article>
+          <article class="card span-8 rise">
+            <div class="card-head"><h3>Cover letter</h3></div>
+            <div class="letter" x-text="a.cover_letter || 'No cover letter.'"></div>
+          </article>
+
+          <article class="card span-7 rise">
+            <div class="card-head"><h3>Interviews</h3></div>
+            <template x-for="iv in a.interviews" :key="iv.id">
+              <div class="iv">
+                <div style="display:flex; justify-content:space-between; gap:10px; align-items:center">
+                  <b x-text="`${fmt.dateTime(iv.scheduled_at)} · ${iv.duration_minutes} min${iv.location ? ' · ' + iv.location : ''}`"></b>
+                  <div style="display:flex; gap:6px; align-items:center">
+                    <span class="chip" :class="{ completed: 'green', scheduled: 'blue', cancelled: '' }[iv.status]" x-text="iv.status"></span>
+                    <button class="btn light sm" x-show="iv.status === 'scheduled'" @click="cancelInterview(iv)">Cancel</button>
+                  </div>
+                </div>
+                <div class="muted" style="font-size:12.5px; margin-top:4px" x-show="iv.average_rating" x-text="`Average rating ${iv.average_rating} / 5`"></div>
+                <div class="cards">
+                  <template x-for="c in iv.scorecards" :key="c.interviewer_id">
+                    <div class="sc">
+                      <b x-text="c.interviewer_name"></b>
+                      <span class="chip" :class="c.recommendation === 'hire' ? 'green' : c.recommendation ? 'red' : ''"
+                            x-text="c.recommendation ? TALENT.recommendation[c.recommendation] : 'Waiting'"></span>
+                      <div class="muted" x-show="c.ratings" x-text="c.ratings && Object.entries(c.ratings).map(([k, v]) => `${k} ${v}`).join(' · ')"></div>
+                      <div x-show="c.comment" x-text="c.comment"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+            <div class="empty" style="padding:20px" x-show="!a.interviews.length">No interviews yet.</div>
+          </article>
+          <article class="card span-5 rise">
+            <div class="card-head"><h3>History</h3></div>
+            <div class="timeline">
+              <template x-for="(h, i) in a.history" :key="i">
+                <div><span><b x-text="h.from_stage ? `${TALENT.stageLabel(h.from_stage)} → ${TALENT.stageLabel(h.to_stage)}` : 'Application received'"></b>
+                  <small x-text="`${fmt.dateTime(h.created_at)}${h.changed_by_name ? ' · ' + h.changed_by_name : ''}`"></small>
+                  <small x-show="h.note" x-text="h.note"></small></span></div>
+              </template>
+            </div>
+          </article>
+        </section>
+      </div>
+    </template>
+
+    <!-- Reject -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'reject'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="move('rejected', form.note)" novalidate>
+        <h2>Reject application</h2>
+        <p class="sub">The applicant sees "Not selected". The note stays internal.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Internal note <span class="muted">(optional)</span></label><textarea class="input" rows="3" x-model="form.note"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn danger" :disabled="busy">Reject</button></div>
+      </form>
+    </div>
+
+    <!-- Schedule interview -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'interview'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="scheduleInterview" novalidate>
+        <h2>Schedule interview</h2>
+        <p class="sub">The interviewers and the applicant are notified.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Date and time</label><input class="input" type="datetime-local" x-model="form.when"></div>
+          <div class="field"><label>Duration (minutes)</label><input class="input" type="number" min="15" max="480" step="15" x-model.number="form.duration"></div>
+        </div>
+        <div class="field"><label>Room or video link</label><input class="input" x-model="form.location"></div>
+        <div class="field picker"><label>Interviewers</label>
+          <input class="input" x-model="search" @input.debounce.250ms="findInterviewers()" placeholder="Search colleagues by name">
+          <div class="picker-menu" x-show="options.length">
+            <template x-for="o in options" :key="o.id">
+              <button type="button" @click="addInterviewer(o)"><b x-text="o.full_name"></b> <span class="muted" x-text="o.email"></span></button>
+            </template>
+          </div>
+          <div class="picked-list">
+            <template x-for="p in panel" :key="p.id">
+              <span class="chip blue" style="cursor:pointer" @click="panel = panel.filter((x) => x.id !== p.id)" x-text="`${p.full_name} ✕`"></span>
+            </template>
+          </div>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Schedule</button></div>
+      </form>
+    </div>
+
+    <!-- Hire -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'hire'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="hire" novalidate>
+        <h2 x-text="a && a.internal ? 'Accept internal application' : 'Hire applicant'"></h2>
+        <p class="sub" x-text="a && (a.internal
+          ? `${a.full_name} moves to ${a.posting_title}. Core HR records the change in the job history.`
+          : `${a.full_name} becomes an employee as ${a.posting_title}. An onboarding checklist starts automatically.`)"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Start date</label><input class="input" type="date" x-model="form.start_date"></div>
+        <div class="field" x-show="a && !a.internal"><label>Work email <span class="muted">(optional; default: the applicant's email)</span></label>
+          <input class="input" type="email" x-model="form.work_email" placeholder="name.surname@company.com"></div>
+        <p class="muted" style="font-size:12.5px" x-text="`Manager: ${a && a.hiring_manager_name || 'none set on the requisition'}`"></p>
+        <template x-if="result && result.temporary_password">
+          <div class="form-error" style="background:var(--green-soft); color:var(--ink)">
+            Employee <b x-text="result.employee_no"></b> created. Temporary password: <b class="num" x-text="result.temporary_password"></b>
+            — share it securely; it is shown only once.</div>
+        </template>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null; result && load()" x-text="result ? 'Close' : 'Cancel'"></button>
+          <button class="btn lime" x-show="!result" :disabled="busy">Confirm hire</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function applicationPage() {
+    return {
+      TALENT, a: null, modal: null, form: {}, busy: false, error: '', search: '', options: [], panel: [], result: null,
+      id: Number(new URLSearchParams(location.search).get('id')),
+      async init() { await window.session; await this.load(); },
+      async load() { this.a = await api.get(`/api/applications/${this.id}`); },
+      async run(action, success) {
+        this.busy = true; this.error = '';
+        try { const r = await action(); if (success) Alpine.store('toast').show(success); return r || true; }
+        catch (err) { if (this.modal) this.error = err.message; else Alpine.store('toast').error(err); }
+        finally { this.busy = false; }
+      },
+      async move(stage, note = null) {
+        const updated = await this.run(() => api.post(`/api/applications/${this.id}/stage`, { stage, note }),
+          `Moved to ${TALENT.stageLabel(stage)}`);
+        if (updated) { this.a = updated; this.modal = null; }
+      },
+      openReject() { this.form = { note: '' }; this.error = ''; this.modal = 'reject'; },
+      openInterview() {
+        this.form = { when: '', duration: 60, location: '' }; this.panel = []; this.search = ''; this.options = []; this.error = '';
+        this.modal = 'interview';
+      },
+      async findInterviewers() {
+        const q = this.search.trim();
+        this.options = q ? (await api.get('/api/recruitment/interviewers', { q })).filter((o) => !this.panel.some((p) => p.id === o.id)) : [];
+      },
+      addInterviewer(o) { this.panel.push(o); this.search = ''; this.options = []; },
+      async scheduleInterview() {
+        if (!this.form.when) { this.error = 'Choose the date and time.'; return; }
+        if (!this.panel.length) { this.error = 'Add at least one interviewer.'; return; }
+        const body = { scheduled_at: TALENT.localToIso(this.form.when), duration_minutes: this.form.duration,
+                       location: this.form.location || null, interviewer_ids: this.panel.map((p) => p.id) };
+        if (await this.run(() => api.post(`/api/applications/${this.id}/interviews`, body), 'Interview scheduled')) {
+          this.modal = null; this.load();
+        }
+      },
+      async cancelInterview(iv) {
+        if (await this.run(() => api.post(`/api/interviews/${iv.id}/cancel`), 'Interview cancelled')) this.load();
+      },
+      openHire() { this.form = { start_date: hr.today(), work_email: '' }; this.result = null; this.error = ''; this.modal = 'hire'; },
+      async hire() {
+        const body = { start_date: this.form.start_date, work_email: this.form.work_email || null };
+        const result = await this.run(() => api.post(`/api/applications/${this.id}/hire`, body), 'Hired');
+        if (!result) return;
+        this.result = result;
+        if (!result.temporary_password) { this.modal = null; this.load(); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Careers · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .careers { max-width: 1120px; margin: 0 auto; padding: 14px; }
+    .bar { display: flex; align-items: center; gap: 12px; padding: 8px 6px 18px; }
+    .bar .brand { padding: 0; }
+    .bar .spacer { flex: 1; }
+    .hero { background: var(--dark); color: #fff; border-radius: 28px; padding: 44px 44px 36px; }
+    .hero h1 { font-size: 44px; line-height: 1.05; letter-spacing: -0.045em; margin: 0 0 12px; max-width: 640px; }
+    .hero h1 span { color: var(--lime); }
+    .hero p { color: #9aa0ab; margin: 0 0 24px; max-width: 520px; }
+    .hero .search { display: flex; gap: 10px; max-width: 520px; }
+    .hero .input { background: var(--dark-2); border-color: #2c3039; color: #fff; }
+    .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 18px; }
+    .job { cursor: pointer; display: flex; flex-direction: column; gap: 10px; transition: transform .12s ease, box-shadow .12s ease; }
+    .job:hover { transform: translateY(-2px); box-shadow: 0 8px 24px #0e0f1210; }
+    .job h3 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+    .job .meta { color: var(--ink-3); font-size: 13px; display: flex; gap: 8px; flex-wrap: wrap; }
+    .job .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--ink-3); }
+    .detail { max-width: 720px; width: 100%; max-height: 92vh; overflow-y: auto; }
+    .detail .desc { white-space: pre-line; color: var(--ink-2); margin: 14px 0 18px; }
+    .req-row { display: grid; grid-template-columns: 1fr 170px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .req-row:last-child { border-bottom: 0; }
+    .req-row small { color: var(--ink-3); display: block; font-size: 12px; }
+    .notice { background: var(--bg); border-radius: var(--r-md); padding: 14px 16px; font-size: 13.5px; }
+    @media (max-width: 700px) { .hero { padding: 28px; } .hero h1 { font-size: 32px; } .req-row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<div class="careers" x-data="careersPage()" x-cloak>
+  <div class="bar">
+    <a class="brand" href="/careers.html"><span class="brand-mark"><i></i></span>HRM Careers</a>
+    <div class="spacer"></div>
+    <template x-if="user">
+      <div style="display:flex; gap:8px; align-items:center">
+        <span class="muted" style="font-size:13px" x-text="user.full_name"></span>
+        <a class="btn light sm" :href="user.roles.includes('employee') ? '/jobs.html' : '/my-applications.html'"
+           x-text="user.roles.includes('employee') ? 'Internal jobs' : 'My applications'"></a>
+      </div>
+    </template>
+    <a class="btn sm" href="/login.html?next=/careers.html" x-show="checked && !user">Sign in</a>
+  </div>
+
+  <section class="hero rise">
+    <h1>Do the best work <span>of your career.</span></h1>
+    <p>We are growing. Find a role that fits your skills and apply in a few minutes.</p>
+    <form class="search" @submit.prevent="load()">
+      <input class="input" x-model="query" placeholder="Search by job title or team">
+      <button class="btn lime">Search</button>
+    </form>
+  </section>
+
+  <div class="jobs">
+    <template x-for="job in jobs" :key="job.id">
+      <article class="card job rise" @click="open(job)">
+        <span class="chip" style="align-self:flex-start" x-text="job.department_name"></span>
+        <h3 x-text="job.title"></h3>
+        <div class="meta"><span x-text="job.location || 'Flexible location'"></span>·<span x-text="job.employment_type"></span></div>
+        <div class="chips">
+          <template x-for="r in job.requirements.slice(0, 4)" :key="r.competency_id"><span class="chip blue" x-text="r.competency_name"></span></template>
+        </div>
+        <div class="foot"><span x-text="`Posted ${fmt.ago(job.published_at)}`"></span>
+          <span x-text="job.closes_on ? `Apply by ${fmt.date(job.closes_on)}` : 'Open until filled'"></span></div>
+      </article>
+    </template>
+  </div>
+  <div class="card empty" style="margin-top:18px" x-show="loaded && !jobs.length">
+    <b>No open positions match</b>Try another search, or come back soon.
+  </div>
+
+  <!-- Job detail and application form -->
+  <div class="modal-backdrop fade-in" x-show="job" @keydown.escape.window="close()" @click.self="close()">
+    <div class="modal detail" x-show="job">
+      <template x-if="job">
+        <div>
+          <span class="chip" x-text="job.department_name"></span>
+          <h2 style="margin-top:10px" x-text="job.title"></h2>
+          <p class="sub" x-text="`${job.location || 'Flexible location'} · ${job.employment_type}`"></p>
+          <div class="desc" x-text="job.description"></div>
+
+          <template x-if="!user">
+            <div class="notice">
+              <b>Create a free candidate account to apply.</b> You can then follow your application here.
+              <div style="margin-top:12px"><a class="btn" :href="`/login.html?next=${encodeURIComponent('/careers.html?job=' + job.id)}`">Sign in or register</a></div>
+            </div>
+          </template>
+          <template x-if="user && !user.roles.includes('candidate')">
+            <div class="notice">You are signed in with a staff account. Employees apply through the
+              <a href="/jobs.html">internal job board</a>.</div>
+          </template>
+          <template x-if="user && user.roles.includes('candidate') && done">
+            <div class="notice"><b>Application sent.</b> We will keep you updated.
+              <a href="/my-applications.html">See my applications</a></div>
+          </template>
+
+          <template x-if="user && user.roles.includes('candidate') && !done">
+            <form @submit.prevent="submit" novalidate>
+              <h3 style="margin:6px 0 4px">Apply for this job</h3>
+              <div class="form-error" x-show="error" x-text="error"></div>
+              <div class="field" x-show="job.requirements.length">
+                <label>How strong are you in the skills this job needs?</label>
+                <template x-for="r in job.requirements" :key="r.competency_id">
+                  <div class="req-row">
+                    <div><b x-text="r.competency_name"></b><small x-text="`This job needs: ${TALENT.levels[r.level]}`"></small></div>
+                    <select class="input" x-model.number="levels[r.competency_id]">
+                      <option value="0">I don't have it</option>
+                      <template x-for="(label, value) in TALENT.levels" :key="value"><option :value="value" x-text="`${value} · ${label}`"></option></template>
+                    </select>
+                  </div>
+                </template>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Phone</label><input class="input" x-model="form.phone" placeholder="+90 555 000 0000"></div>
+                <div class="field"><label>CV <span class="muted">(PDF or Word, up to 5 MB)</span></label>
+                  <input class="input" type="file" accept=".pdf,.doc,.docx" x-ref="cv"></div>
+              </div>
+              <div class="field"><label>Why this job? <span class="muted">(optional)</span></label>
+                <textarea class="input" rows="3" x-model="form.cover_letter"></textarea></div>
+              <p class="muted" style="font-size:12px">We use your data only for recruitment. If you are not selected,
+                your personal data is deleted after 12 months.</p>
+              <div class="modal-foot">
+                <button type="button" class="btn light" @click="close()">Close</button>
+                <button class="btn" :disabled="busy" x-text="busy ? 'Sending…' : 'Send application'"></button>
+              </div>
+            </form>
+          </template>
+          <div class="modal-foot" x-show="!(user && user.roles.includes('candidate') && !done)">
+            <button type="button" class="btn light" @click="close()">Close</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function careersPage() {
+    return {
+      TALENT, jobs: [], loaded: false, query: '', user: null, checked: false,
+      job: null, levels: {}, form: {}, busy: false, error: '', done: false,
+
+      async init() {
+        // This page is public: check the session without being sent to the sign-in page.
+        const me = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        this.user = me.ok ? await me.json() : null;
+        this.checked = true;
+        await this.load();
+        const id = Number(new URLSearchParams(location.search).get('job'));
+        if (id) {
+          try { this.open(await api.get(`/api/careers/postings/${id}`)); } catch { /* closed or unknown job */ }
+        }
+      },
+      async load() {
+        this.jobs = await api.get('/api/careers/postings', { q: this.query.trim() });
+        this.loaded = true;
+      },
+      async open(job) {
+        this.job = job;
+        this.error = '';
+        this.form = { phone: '', cover_letter: '' };
+        this.levels = Object.fromEntries(job.requirements.map((r) => [r.competency_id, 0]));
+        this.done = false;
+        if (this.user && this.user.roles.includes('candidate')) {
+          const mine = await api.get('/api/applications/mine');
+          this.done = mine.some((a) => a.posting_id === job.id);
+        }
+        history.replaceState(null, '', `?job=${job.id}`);
+      },
+      close() {
+        this.job = null;
+        history.replaceState(null, '', location.pathname);
+      },
+      async submit() {
+        this.error = '';
+        const file = this.$refs.cv.files[0];
+        if (!file) { this.error = 'Attach your CV.'; return; }
+        const skills = Object.entries(this.levels).filter(([, level]) => level > 0)
+          .map(([id, level]) => ({ competency_id: Number(id), level: Number(level) }));
+        const body = new FormData();
+        body.append('cv', file);
+        body.append('skills', JSON.stringify(skills));
+        if (this.form.phone) body.append('phone', this.form.phone);
+        if (this.form.cover_letter) body.append('cover_letter', this.form.cover_letter);
+        this.busy = true;
+        try {
+          await api.post(`/api/careers/postings/${this.job.id}/apply`, body);
+          this.done = true;
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>

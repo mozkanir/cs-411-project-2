@@ -55,7 +55,26 @@ Platform requirements are cross-cutting and do not belong to a single feature of
 
 ### 1.3 Module 2 – Talent Acquisition & Development
 
-*To be defined.*
+| ID | Feature | Requirement | Role |
+|---|---|---|---|
+| FR-TAL-01 | 2.2.1 | Managers shall open job requisitions for positions with open seats; HR shall approve or reject them; an approved requisition shall be published as a job posting that is internal, external or both. | manager, hr, recruiter |
+| FR-TAL-02 | 2.2.1 | Candidates shall browse published external postings on a public careers page, apply with a CV file and a list of their skills, and track the status of their applications. | candidate |
+| FR-TAL-03 | 2.2.1 | The system shall screen every application by calculating a match score between the applicant's skills and the competencies required by the position; recruiters shall sort and filter applications by this score. | recruiter |
+| FR-TAL-04 | 2.2.1 | Recruiters shall move applications through the pipeline stages (applied, screening, interview, offer, hired, rejected); every stage change shall be recorded with its date and the user who made it. | recruiter |
+| FR-TAL-05 | 2.2.1 | Recruiters shall schedule interviews and assign interviewers; each interviewer shall submit a scorecard with a rating (1–5) per criterion and a hire / no-hire recommendation. | recruiter, manager, employee |
+| FR-TAL-06 | 2.2.1 | Recruiters shall make the hiring decision; hiring shall create the employee record in Core HR (position, manager, hire date) and close the requisition when all its seats are filled; applicants shall be notified of the decision. | recruiter |
+| FR-TAL-07 | 2.2.2 | HR shall define onboarding and offboarding checklist templates whose tasks have a responsible party (HR, IT, manager or the employee) and a due date relative to the hire or termination date. | hr |
+| FR-TAL-08 | 2.2.2 | When an employee is hired or terminated, the system shall automatically create an onboarding or offboarding checklist from the template, including IT tasks for granting or revoking system access, and notify the responsible people; they shall complete their tasks, and HR shall see the progress and overdue tasks of all checklists. | hr, manager, employee |
+| FR-TAL-09 | 2.2.3 | HR shall open review cycles; employees and managers shall define weighted goals (OKRs with measurable key results, or KPIs with a target value) and update their progress during the cycle. | hr, manager, employee |
+| FR-TAL-10 | 2.2.3 | In a review cycle, the employee shall submit a self-appraisal and the manager a manager appraisal with ratings from 1 to 5; the manager's final rating shall complete the review and be visible to the employee. | employee, manager |
+| FR-TAL-11 | 2.2.3 | Employees shall request 360-degree feedback from colleagues, direct reports and their manager; the reviewee and the manager shall see only the aggregated results. | employee, manager |
+| FR-TAL-12 | 2.2.3 | Managers and colleagues shall give continuous feedback (recognition or a development note) to an employee at any time, outside review cycles. | all internal |
+| FR-TAL-13 | 2.2.4 | HR shall maintain a competency catalog with proficiency levels from 1 to 5 and define the required level of each competency per position; managers shall assess their direct reports' competency levels. | hr, manager |
+| FR-TAL-14 | 2.2.4 | HR shall manage training programs (competencies developed, capacity, dates, certificate); employees shall enroll, managers shall approve enrollments, and a completed training with a certificate shall be added to the employee's qualifications in Core HR. | hr, employee, manager |
+| FR-TAL-15 | 2.2.4 | The system shall show each employee's skill gaps against their current position and a chosen target position, and recommend training programs that close these gaps. | employee, manager |
+| FR-TAL-16 | 2.2.5 | HR shall define career paths as sequences of positions; employees shall see their possible next positions with the skill gaps for each, and apply to internal postings through the same recruitment pipeline; an accepted internal application shall change the employee's position in Core HR. | hr, employee |
+| FR-TAL-17 | 2.2.5 | Managers shall rate the potential of their direct reports; the system shall place employees on a 9-box grid (last performance rating × potential) and mark high-potential employees. | manager, hr |
+| FR-TAL-18 | 2.2.5 | HR shall mark critical positions and nominate successors with a readiness level (ready now, 1–2 years, 3+ years); the system shall list critical positions without a ready successor. | hr, executive |
 
 ### 1.4 Module 3 – People Analytics & Workforce Intelligence
 
@@ -87,5 +106,12 @@ Each non-functional requirement belongs to one of the quality attributes in [qua
 | NFR-REL-02 | Reliability | The system shall expose a health-check endpoint that reports the status of the application and the database. |
 | NFR-MOD-01 | Modifiability | Business rules (standard working hours, default leave types and entitlements, tax and social security rates) shall be configurable without code changes, with sensible defaults (8-hour working day; Annual 14 days, Sick 10 days, Unpaid leave). |
 | NFR-TST-01 | Testability | Every functional requirement shall be covered by at least one automated test that references its ID. |
+| NFR-SEC-05 | Security | Public careers endpoints shall expose only published external postings; uploaded CVs shall be limited to PDF and Word files up to 5 MB and stored under random names. |
+| NFR-PRV-05 | Data Privacy | Recruiters and interviewers shall not access salaries or other sensitive Core HR data; candidates shall access only their own applications. |
+| NFR-PRV-06 | Data Privacy | 360-degree feedback results shall be shown only aggregated and only when at least 3 reviewers have answered; reviewer identities shall never be shown to the reviewee. |
+| NFR-PRV-07 | Data Privacy | Personal data of rejected candidates shall be anonymized after a configurable retention period (default 12 months). |
+| NFR-PERF-03 | Performance | The application list of a requisition shall respond within 1 second for 10,000 applications (paginated, sorted by match score). |
+| NFR-REL-03 | Reliability | A hiring decision shall be atomic: the employee record, the application status, the requisition status and the onboarding checklist shall be saved together or not at all. |
+| NFR-MOD-02 | Modifiability | Pipeline stages, scorecard criteria, the retention period and the high-potential threshold shall be configurable without code changes. |
 
 *Non-functional requirements for Usability and Interoperability will be added later.*

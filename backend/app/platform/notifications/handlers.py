@@ -82,6 +82,92 @@ def on_hr_request_resolved(db, user_id, subject, completed, response=None, **_):
     service.notify(db, user_id, title, body, link="/requests.html")
 
 
+# ---------- Module 2: recruitment ----------
+
+def on_requisition_submitted(db, position_title, requested_by_name, actor=None, **_):
+    for user_id in users.active_ids_with_role(db, "hr"):
+        if actor is None or user_id != actor.id:
+            service.notify(db, user_id, "Job requisition to review",
+                           f"{requested_by_name} asks to hire for {position_title}.", link="/recruitment.html#requisitions")
+
+
+def on_requisition_decided(db, approved, position_title, manager_user_id, note=None, **_):
+    verb = "approved" if approved else "rejected"
+    body = f"{position_title}." + (f" {note}" if note else "")
+    service.notify(db, manager_user_id, f"Your job requisition was {verb}", body,
+                   link="/recruitment.html#requisitions")
+
+
+def on_application_submitted(db, posting_title, applicant_name, internal=False, **_):
+    kind = "Internal application" if internal else "New application"
+    for user_id in users.active_ids_with_role(db, "recruiter"):
+        service.notify(db, user_id, kind, f"{applicant_name} applied for {posting_title}.",
+                       link="/recruitment.html#pipeline")
+
+
+def on_application_stage_changed(db, applicant_user_id, posting_title, status_label, **_):
+    service.notify(db, applicant_user_id, "Update on your application",
+                   f"{posting_title}: {status_label}.", link="/my-applications.html")
+
+
+def on_interview_scheduled(db, scheduled_at, interviewer_user_ids, applicant_user_id, applicant_name,
+                           posting_title, **_):
+    when = f"{scheduled_at:%d %b %Y, %H:%M} UTC"
+    for user_id in interviewer_user_ids:
+        service.notify(db, user_id, "You are an interviewer",
+                       f"{applicant_name} for {posting_title}, {when}.", link="/interviews.html")
+    service.notify(db, applicant_user_id, "Interview scheduled", f"{posting_title}, {when}.",
+                   link="/my-applications.html")
+
+
+def on_candidate_hired(db, applicant_user_id, posting_title, internal, **_):
+    body = (f"Your internal application for {posting_title} was accepted." if internal
+            else f"Congratulations! You have been hired as {posting_title}.")
+    service.notify(db, applicant_user_id, "Good news about your application", body, link="/my-applications.html")
+
+
+# ---------- Module 2: onboarding and performance ----------
+
+def on_checklist_created(db, kind, employee_name, start_date, actor=None, **_):
+    title = "New onboarding" if kind == "onboarding" else "New offboarding"
+    for user_id in users.active_ids_with_role(db, "hr"):
+        service.notify(db, user_id, title, f"{employee_name}, starting {start_date:%d %b %Y}.", link="/onboarding.html")
+
+
+def on_checklist_task_assigned(db, title, assignee_user_id, due_date, employee_name, kind, **_):
+    service.notify(db, assignee_user_id, f"New {kind} task", f"{title} ({employee_name}), due {due_date:%d %b}.",
+                   link="/onboarding.html#tasks")
+
+
+def on_review_completed(db, user_id, cycle_name, **_):
+    service.notify(db, user_id, "Your performance review is completed",
+                   f"{cycle_name}: your manager's assessment is ready.", link="/performance.html")
+
+
+def on_feedback_requested(db, reviewer_user_id, reviewee_name, **_):
+    service.notify(db, reviewer_user_id, "360° feedback requested",
+                   f"{reviewee_name} asks for your feedback. Your answer is anonymous.",
+                   link="/performance.html#feedback")
+
+
+def on_feedback_given(db, user_id, from_name, kind, **_):
+    title = "You received recognition" if kind == "recognition" else "You received feedback"
+    service.notify(db, user_id, title, f"From {from_name}.", link="/performance.html#notes")
+
+
+# ---------- Module 2: learning ----------
+
+def on_enrollment_requested(db, program_title, employee_name, approver_user_ids, **_):
+    for user_id in approver_user_ids:
+        service.notify(db, user_id, "Training request to approve", f"{employee_name}: {program_title}.",
+                       link="/learning.html#approvals")
+
+
+def on_enrollment_decided(db, program_title, approved, user_id, **_):
+    verb = "approved" if approved else "rejected"
+    service.notify(db, user_id, f"Your training request was {verb}", f"{program_title}.", link="/learning.html#mine")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -94,3 +180,16 @@ def register(bus: EventBus) -> None:
     bus.subscribe("payroll.approved", on_payroll_approved)
     bus.subscribe("hr_request.submitted", on_hr_request_submitted)
     bus.subscribe("hr_request.resolved", on_hr_request_resolved)
+    bus.subscribe("requisition.submitted", on_requisition_submitted)
+    bus.subscribe("requisition.decided", on_requisition_decided)
+    bus.subscribe("application.submitted", on_application_submitted)
+    bus.subscribe("application.stage_changed", on_application_stage_changed)
+    bus.subscribe("interview.scheduled", on_interview_scheduled)
+    bus.subscribe("candidate.hired", on_candidate_hired)
+    bus.subscribe("checklist.created", on_checklist_created)
+    bus.subscribe("checklist.task_assigned", on_checklist_task_assigned)
+    bus.subscribe("review.completed", on_review_completed)
+    bus.subscribe("feedback.requested", on_feedback_requested)
+    bus.subscribe("feedback.given", on_feedback_given)
+    bus.subscribe("enrollment.requested", on_enrollment_requested)
+    bus.subscribe("enrollment.decided", on_enrollment_decided)

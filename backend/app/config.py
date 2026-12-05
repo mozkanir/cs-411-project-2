@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 from fastapi import Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = BACKEND_DIR / "config.yaml"
@@ -70,12 +70,43 @@ class PayrollConfig(BaseModel):
     overtime_multiplier: float = Field(default=1.5, ge=1)
 
 
+class TalentConfig(BaseModel):
+    """Rules of Module 2 – Talent Acquisition & Development (NFR-MOD-02)."""
+
+    # Open stages of the recruitment pipeline, in order. "hired" and "rejected" are the final
+    # stages and are always added; an application can only move forward (AD-14).
+    pipeline_stages: list[str] = Field(default_factory=lambda: ["applied", "screening", "interview", "offer"])
+    scorecard_criteria: list[str] = Field(
+        default_factory=lambda: ["Technical skills", "Communication", "Problem solving", "Team fit"])
+    max_cv_mb: int = Field(default=5, gt=0, le=50)
+    candidate_retention_months: int = Field(default=12, gt=0)
+    feedback_anonymity_threshold: int = Field(default=3, ge=1)
+    high_potential_min_rating: int = Field(default=4, ge=1, le=5)
+
+    @field_validator("pipeline_stages")
+    @classmethod
+    def _valid_stages(cls, stages):
+        if len(stages) < 2 or stages[0] != "applied":
+            raise ValueError('the pipeline needs at least two stages and must start with "applied"')
+        if len(set(stages)) != len(stages) or {"hired", "rejected"} & set(stages):
+            raise ValueError('stages must be unique; "hired" and "rejected" are added automatically')
+        return stages
+
+    @field_validator("scorecard_criteria")
+    @classmethod
+    def _criteria(cls, criteria):
+        if not criteria:
+            raise ValueError("at least one scorecard criterion is needed")
+        return criteria
+
+
 class Settings(BaseModel):
     app: AppConfig = AppConfig()
     security: SecurityConfig = SecurityConfig()
     working_time: WorkingTimeConfig = WorkingTimeConfig()
     leave_types: list[LeaveTypeConfig] = Field(default_factory=_default_leave_types)
     payroll: PayrollConfig = PayrollConfig()
+    talent: TalentConfig = TalentConfig()
 
     @property
     def frontend_path(self) -> Path:

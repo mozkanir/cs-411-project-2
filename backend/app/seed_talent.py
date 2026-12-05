@@ -1,0 +1,569 @@
+"""Demo data for Module 2 – Talent Acquisition & Development.
+
+Called by ``app/seed.py`` after the Core HR data exists. Like ``seed.py`` it writes the
+tables directly (it is a data generator, not a business module).
+
+What it creates:
+- a competency catalog, required levels for every position and assessed levels for
+  every active employee;
+- recruitment: an open Backend Developer job with a full pipeline (scores, interviews,
+  scorecards, one applicant at the offer stage ready to hire), a Sales job, an internal
+  Engineering Manager job the demo employee applied to, a requisition waiting for HR
+  approval and a rejected one;
+- a demo candidate account with an upcoming interview, where the demo employee and
+  manager are the interviewers (so "My interviews" has a scorecard to fill in).
+"""
+
+import json
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.core_hr.employees.models import Employee, EmploymentStatus, Qualification
+from app.core_hr.organization.models import Department, Position
+from app.platform.users.models import User
+from app.talent.competencies.models import Competency, EmployeeCompetency, PositionCompetency
+from app.talent.career.models import (
+    CareerPath,
+    CareerPathStep,
+    CriticalPosition,
+    PotentialRating,
+    Readiness,
+    Successor,
+)
+from app.talent.learning.models import Enrollment, EnrollmentStatus, TrainingCompetency, TrainingProgram
+from app.talent.onboarding import service as onboarding_service
+from app.talent.onboarding.models import ChecklistKind
+from app.talent.performance.models import (
+    CycleStatus,
+    FeedbackNote,
+    FeedbackRequest,
+    FeedbackStatus,
+    Goal,
+    KeyResult,
+    Relationship,
+    Review,
+    ReviewCycle,
+    ReviewStatus,
+)
+from app.talent.recruitment import screening
+from app.talent.recruitment.models import (
+    Application,
+    Interview,
+    InterviewStatus,
+    JobPosting,
+    JobRequisition,
+    PostingStatus,
+    RequisitionStatus,
+    Scorecard,
+    StageChange,
+)
+
+DEMO_CANDIDATE = ("candidate@hrm.demo", "Cansu Yalın")
+
+CATALOG = {
+    "Technical": ["Python", "SQL", "JavaScript", "React", "Software testing", "Cloud & DevOps", "System design"],
+    "Business": ["Negotiation", "Financial analysis", "Digital marketing", "Customer service", "Process improvement",
+                 "Employment law", "Recruiting"],
+    "Soft skills": ["Communication", "Leadership", "Problem solving", "Teamwork"],
+}
+
+# Required levels by department code; titles containing "Senior", "Lead", "Manager", "Head" or
+# "Chief" need one level more (max 5) and leadership.
+BY_DEPARTMENT = {
+    "BE": {"Python": 3, "SQL": 3, "Software testing": 2, "System design": 2, "Teamwork": 3},
+    "FE": {"JavaScript": 3, "React": 3, "Software testing": 2, "Communication": 3},
+    "QA": {"Software testing": 4, "Python": 2, "Problem solving": 3},
+    "ENG": {"System design": 4, "Leadership": 3, "Cloud & DevOps": 3, "Communication": 3},
+    "HR": {"Employment law": 3, "Recruiting": 3, "Communication": 4},
+    "SAL": {"Negotiation": 3, "Customer service": 3, "Communication": 4},
+    "MKT": {"Digital marketing": 4, "Communication": 3},
+    "FIN": {"Financial analysis": 4, "SQL": 2, "Problem solving": 3},
+    "OPS": {"Process improvement": 3, "Customer service": 3, "Problem solving": 3},
+    "EXEC": {"Leadership": 5, "Communication": 5, "Financial analysis": 3},
+}
+SENIOR_WORDS = ("Senior", "Lead", "Manager", "Head", "Chief", "Architect")
+
+CANDIDATE_NAMES = [
+    "Ayşe Korkmaz", "Burak Şahin", "Ceren Aydın", "Emre Yalçın", "Gizem Arslan", "Hakan Öztürk", "İrem Çelik",
+    "Kaan Doğan", "Lale Kurt", "Mert Aslan", "Nazlı Polat", "Onur Kılıç", "Pınar Erdem", "Serkan Güneş",
+    "Tuğba Koç", "Umut Taş", "Yasemin Bulut", "Zeynep Acar", "Barış Özdemir", "Ece Yurt", "Furkan Tekin",
+    "Gamze Uçar",
+]
+PDF_TEMPLATE = (b"%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+                b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R"
+                b"/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+                b"4 0 obj<</Length %d>>stream\n%s\nendstream endobj\n"
+                b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+                b"trailer<</Root 1 0 R>>\n%%%%EOF\n")
+
+
+def _pdf(text: str) -> bytes:
+    """A one-page PDF with a line of text, used as a demo CV."""
+    safe = text.encode("ascii", "replace").replace(b"(", b"[").replace(b")", b"]")
+    stream = b"BT /F1 18 Tf 60 780 Td (" + safe + b") Tj ET"
+    return PDF_TEMPLATE % (len(stream), stream)
+
+
+def _required(position: Position, department_code: str) -> dict[str, int]:
+    levels = dict(BY_DEPARTMENT.get(department_code, {"Communication": 3, "Problem solving": 3}))
+    if any(word in position.title for word in SENIOR_WORDS):
+        levels = {name: min(5, level + 1) for name, level in levels.items()}
+        levels.setdefault("Leadership", 3)
+    if "Junior" in position.title:
+        levels = {name: max(1, level - 1) for name, level in levels.items()}
+    if "Recruiter" in position.title:
+        levels["Recruiting"] = 4
+    if "Payroll" in position.title:
+        levels["Financial analysis"] = 3
+    return levels
+
+
+def populate(db: Session, rng, settings: Settings | None, password_hash: str, demo: dict[str, str]) -> dict:
+    """``demo`` maps demo roles to emails (from ``seed.DEMO_ACCOUNTS``)."""
+    utc = timezone.utc
+    now = datetime.now(utc)
+    today = date.today()
+
+    def ago(days: float, hour: int = 10) -> datetime:
+        return (now - timedelta(days=days)).replace(hour=hour, minute=0, second=0, microsecond=0)
+
+    # ----- Competency catalog -----
+    competencies: dict[str, Competency] = {}
+    for category, names in CATALOG.items():
+        for name in names:
+            competencies[name] = Competency(name=name, category=category, description=None)
+    db.add_all(competencies.values())
+    db.flush()
+    cid = {name: c.id for name, c in competencies.items()}
+
+    # ----- Required levels per position -----
+    codes = {d.id: d.code for d in db.scalars(select(Department))}
+    positions = list(db.scalars(select(Position)))
+    required: dict[int, dict[int, int]] = {}
+    for position in positions:
+        levels = _required(position, codes[position.department_id])
+        required[position.id] = {cid[name]: level for name, level in levels.items()}
+        db.add_all(PositionCompetency(position_id=position.id, competency_id=cid[name], required_level=level)
+                   for name, level in levels.items())
+
+    # ----- Assessed levels of active employees (by their manager) -----
+    users = {u.id: u for u in db.scalars(select(User))}
+    employees = list(db.scalars(select(Employee).where(Employee.status == EmploymentStatus.ACTIVE)))
+    by_id = {e.id: e for e in employees}
+    assessed = 0
+    for employee in employees:
+        manager = by_id.get(employee.manager_id)
+        levels = {c: max(1, min(5, lvl + rng.choice([-2, -1, -1, 0, 0, 0, 1])))
+                  for c, lvl in required.get(employee.position_id, {}).items()}
+        for extra in rng.sample(list(cid.values()), 2):
+            levels.setdefault(extra, rng.randint(1, 4))
+        for competency_id, level in levels.items():
+            db.add(EmployeeCompetency(
+                employee_id=employee.id, competency_id=competency_id, level=level,
+                assessed_by_id=manager.user_id if manager else None,
+                assessed_by_name=users[manager.user_id].full_name if manager else "HR",
+                created_at=ago(rng.randint(10, 120)), updated_at=ago(rng.randint(1, 60))))
+            assessed += 1
+    db.flush()
+
+    # ----- People used in the recruitment demo -----
+    def user_by_email(email: str) -> User:
+        return db.scalar(select(User).where(User.email == email))
+
+    def employee_of(user: User) -> Employee:
+        return db.scalar(select(Employee).where(Employee.user_id == user.id))
+
+    hr_user, manager_user = user_by_email(demo["hr"]), user_by_email(demo["manager"])
+    executive_user = user_by_email(demo["executive"])
+    recruiter_user, employee_user = user_by_email(demo["recruiter"]), user_by_email(demo["employee"])
+    manager_employee, employee_record = employee_of(manager_user), employee_of(employee_user)
+
+    def position(title: str) -> Position:
+        return db.scalar(select(Position).where(Position.title == title))
+
+    active_count: dict[int, int] = {}
+    for e in employees:
+        active_count[e.position_id] = active_count.get(e.position_id, 0) + 1
+
+    def requisition(title: str, seats: int, status: str, requested_by: User, days_ago: int, reason: str,
+                    note: str | None = None) -> JobRequisition:
+        pos = position(title)
+        # Make sure the position has the free seats the requisition asks for (FR-TAL-01 rule).
+        pos.planned_headcount = max(pos.planned_headcount, active_count.get(pos.id, 0) + seats)
+        manager = employee_of(requested_by)
+        req = JobRequisition(
+            position_id=pos.id, position_title=pos.title, department_name=db.get(Department, pos.department_id).name,
+            seats=seats, status=status, reason=reason, hiring_manager_id=manager.id if manager else None,
+            requested_by_id=requested_by.id, requested_by_name=requested_by.full_name,
+            decided_by_name=hr_user.full_name if status != RequisitionStatus.PENDING else None,
+            decided_at=ago(days_ago - 1) if status != RequisitionStatus.PENDING else None, decision_note=note,
+            created_at=ago(days_ago), updated_at=ago(days_ago))
+        db.add(req)
+        db.flush()
+        return req
+
+    def posting(req: JobRequisition, visibility: str, days_ago: int, description: str, location: str) -> JobPosting:
+        post = JobPosting(requisition_id=req.id, position_id=req.position_id, title=req.position_title,
+                          department_name=req.department_name, description=description, location=location,
+                          employment_type="Full-time", visibility=visibility, status=PostingStatus.PUBLISHED,
+                          closes_on=today + timedelta(days=30), created_at=ago(days_ago), updated_at=ago(days_ago))
+        db.add(post)
+        db.flush()
+        return post
+
+    cv_folder = settings.uploads_path / "cv" if settings else None
+    names = iter(CANDIDATE_NAMES)
+
+    def candidate_user(full_name: str, email: str | None = None) -> User:
+        email = email or full_name.lower().replace(" ", ".").translate(str.maketrans("çğıöşüİ", "cgiosui")) + "@mail.com"
+        user = User(email=email, full_name=full_name, password_hash=password_hash, is_active=True,
+                    created_at=ago(40), updated_at=ago(40))
+        user.set_roles(["candidate"])
+        db.add(user)
+        db.flush()
+        return user
+
+    def apply(post: JobPosting, user: User, stage: str, days_ago: float, skill_bias: int, employee=None,
+              cover: str | None = None) -> Application:
+        need = required[post.position_id]
+        skills = {c: max(1, min(5, level + skill_bias + rng.choice([-1, 0, 0, 1]))) for c, level in need.items()
+                  if rng.random() > 0.15}
+        key = None
+        if cv_folder is not None and employee is None:
+            cv_folder.mkdir(parents=True, exist_ok=True)
+            key = f"demo{post.id:03d}{user.id:05d}.pdf"
+            (cv_folder / key).write_bytes(_pdf(f"Curriculum Vitae - {user.full_name}"))
+        app = Application(
+            posting_id=post.id, applicant_user_id=user.id, employee_id=employee.id if employee else None,
+            full_name=user.full_name, email=user.email,
+            phone=f"+90 5{rng.randint(30, 59)} {rng.randint(100, 999)} {rng.randint(10, 99)} {rng.randint(10, 99)}",
+            cover_letter=cover or rng.choice([
+                "I have followed your product for a while and would love to help it grow.",
+                "My last role was very close to this one, and I am ready for the next step.",
+                "I enjoy working in small teams that own their work from start to finish.",
+                None]),
+            skills=json.dumps([{"competency_id": c, "level": lvl} for c, lvl in skills.items()]),
+            match_score=screening.score(skills, need), stage="applied",
+            cv_storage_key=key, cv_filename="cv.pdf" if key else None,
+            cv_content_type="application/pdf" if key else None,
+            created_at=ago(days_ago), updated_at=ago(days_ago), stage_changed_at=ago(days_ago))
+        db.add(app)
+        db.flush()
+        db.add(StageChange(application_id=app.id, from_stage=None, to_stage="applied", changed_by_id=user.id,
+                           changed_by_name=user.full_name, created_at=ago(days_ago), updated_at=ago(days_ago)))
+        path = ["screening", "interview", "offer"]
+        target = path.index(stage) + 1 if stage in path else (rng.randint(0, 2) if stage == "rejected" else 0)
+        when = days_ago
+        previous = "applied"
+        for step in path[:target]:
+            when = max(0.5, when - rng.uniform(1, 4))
+            db.add(StageChange(application_id=app.id, from_stage=previous, to_stage=step, changed_by_id=recruiter_user.id,
+                               changed_by_name=recruiter_user.full_name, created_at=ago(when), updated_at=ago(when)))
+            previous = step
+        if stage == "rejected":
+            when = max(0.5, when - rng.uniform(1, 3))
+            db.add(StageChange(application_id=app.id, from_stage=previous, to_stage="rejected",
+                               changed_by_id=recruiter_user.id, changed_by_name=recruiter_user.full_name,
+                               note=rng.choice(["Skills do not match the role", "Salary expectation too high",
+                                                "Another candidate was a better fit"]),
+                               created_at=ago(when), updated_at=ago(when)))
+        app.stage, app.stage_changed_at = stage, ago(when)
+        return app
+
+    def interview(app: Application, days_from_now: float, panel: list[User], ratings_bias: int | None,
+                  location: str = "Meeting room 2") -> None:
+        at = (now + timedelta(days=days_from_now)).replace(hour=14, minute=0, second=0, microsecond=0)
+        done = ratings_bias is not None
+        iv = Interview(application_id=app.id, scheduled_at=at, duration_minutes=60, location=location,
+                       status=InterviewStatus.COMPLETED if done else InterviewStatus.SCHEDULED)
+        db.add(iv)
+        db.flush()
+        criteria = settings.talent.scorecard_criteria if settings else \
+            ["Technical skills", "Communication", "Problem solving", "Team fit"]
+        for person in panel:
+            card = Scorecard(interview_id=iv.id, interviewer_id=person.id, interviewer_name=person.full_name)
+            if done:
+                ratings = {c: max(1, min(5, 3 + ratings_bias + rng.choice([-1, 0, 0, 1]))) for c in criteria}
+                card.ratings = json.dumps(ratings)
+                card.recommendation = "hire" if sum(ratings.values()) / len(ratings) >= 3.5 else "no_hire"
+                card.comment = rng.choice(["Clear thinker, explained trade-offs well.", "Good fundamentals.",
+                                           "Needs more depth in system design.", "Strong collaboration signals."])
+                card.submitted_at = at + timedelta(hours=2)
+            db.add(card)
+
+    # ----- 1. Backend Developer: a full pipeline -----
+    senior_dev = db.scalar(select(User).join(Employee, Employee.user_id == User.id).join(Position)
+                           .where(Position.title == "Senior Backend Developer", Employee.status == "active"))
+    panel = [manager_user] + ([senior_dev] if senior_dev else [])
+    be_req = requisition("Backend Developer", 2, RequisitionStatus.APPROVED, manager_user, 21,
+                         "Two developers for the new payments service.", "Approved in the Q4 headcount plan.")
+    be_post = posting(be_req, "both", 19, (
+        "Join the Backend team and build the APIs behind our HR platform.\n\n"
+        "You will design REST endpoints, model data with SQL, write automated tests and review code with your team.\n\n"
+        "We offer hybrid work, a learning budget and private health insurance."), "Ankara / Hybrid")
+    plan = [("applied", 0, 2), ("applied", -1, 3), ("applied", 1, 1), ("applied", -2, 4), ("screening", 1, 9),
+            ("screening", 0, 8), ("interview", 1, 14), ("interview", 0, 12), ("offer", 1, 17),
+            ("rejected", -2, 15), ("rejected", -1, 13), ("rejected", 0, 10)]
+    be_apps = [apply(be_post, candidate_user(next(names)), stage, days, bias) for stage, bias, days in plan]
+    for app in be_apps:
+        if app.stage in ("interview", "offer"):
+            interview(app, -rng.uniform(2, 5), panel, ratings_bias=1 if app.stage == "offer" else 0)
+
+    # The demo candidate: an interview in three days, with the demo employee and manager on the panel.
+    demo_candidate = candidate_user(DEMO_CANDIDATE[1], DEMO_CANDIDATE[0])
+    demo_app = apply(be_post, demo_candidate, "interview", 6, 1,
+                     cover="I build Python APIs for a living and would love to work on HR software.")
+    interview(demo_app, 3, [manager_user, employee_user], ratings_bias=None, location="Video call")
+
+    # ----- 2. Account Executive (Sales): external only -----
+    sales_head = db.scalar(select(User).join(Employee, Employee.user_id == User.id).join(Position)
+                           .where(Position.title == "Head of Sales"))
+    sales_req = requisition("Account Executive", 1, RequisitionStatus.APPROVED, sales_head or hr_user, 12,
+                            "Replacement for a colleague who moved to Marketing.")
+    sales_post = posting(sales_req, "external", 10, (
+        "Own the full sales cycle with mid-size companies: discovery, demos, negotiation and closing.\n\n"
+        "You will work closely with Marketing and Customer Success."), "İstanbul")
+    for stage, bias, days in [("applied", 0, 1), ("applied", -1, 2), ("screening", 1, 6), ("screening", 0, 5),
+                              ("rejected", -2, 8), ("applied", 1, 3)]:
+        apply(sales_post, candidate_user(next(names)), stage, days, bias)
+
+    # ----- 3. Engineering Manager: internal only; the demo employee applied -----
+    em_req = requisition("Engineering Manager", 1, RequisitionStatus.APPROVED, executive_user, 9,
+                         "Internal growth opportunity for the Engineering department.")
+    em_post = posting(em_req, "internal", 8, (
+        "Lead a team of six engineers: plan the work, coach people and keep delivery healthy.\n\n"
+        "Open to employees only. Experience with mentoring is a plus."), "Ankara")
+    if employee_record and employee_record.position_id != em_post.position_id:
+        apply(em_post, employee_user, "screening", 4, 0, employee=employee_record,
+              cover="I have mentored two juniors this year and would like to grow into leadership.")
+
+    # ----- 4. Requisitions for the HR approval demo -----
+    requisition("QA Engineer", 1, RequisitionStatus.PENDING, manager_user, 1,
+                "More releases per month need more test automation.")
+    requisition("Marketing Specialist", 1, RequisitionStatus.REJECTED, manager_user, 30,
+                "Campaign support for Q1.", "No budget until the next planning round.")
+
+    db.commit()
+
+    # ----- Performance: a closed cycle with final ratings and an open one in progress -----
+    if today.month >= 7:
+        closed_span = (date(today.year, 1, 1), date(today.year, 6, 30), f"{today.year} H1")
+        open_span = (date(today.year, 7, 1), date(today.year, 12, 31), f"{today.year} H2")
+    else:
+        closed_span = (date(today.year - 1, 7, 1), date(today.year - 1, 12, 31), f"{today.year - 1} H2")
+        open_span = (date(today.year, 1, 1), date(today.year, 6, 30), f"{today.year} H1")
+    closed = ReviewCycle(name=closed_span[2], start_date=closed_span[0], end_date=closed_span[1],
+                         status=CycleStatus.CLOSED)
+    current = ReviewCycle(name=open_span[2], start_date=open_span[0], end_date=open_span[1], status=CycleStatus.OPEN)
+    db.add_all([closed, current])
+    db.flush()
+    all_employees = list(db.scalars(select(Employee)))
+    everyone = {e.id: e for e in all_employees}
+
+    def manager_name(employee):
+        manager = everyone.get(employee.manager_id)
+        return users[manager.user_id].full_name if manager else None
+
+    rated = 0
+    for e in all_employees:  # final ratings of the closed cycle
+        worked = e.hire_date <= closed_span[1] and (e.termination_date is None or e.termination_date >= closed_span[1])
+        if not worked or e.manager_id is None:
+            continue
+        rating = rng.choices([1, 2, 3, 4, 5], weights=[3, 12, 50, 28, 7])[0]
+        done_at = datetime.combine(closed_span[1] + timedelta(days=rng.randint(5, 25)), datetime.min.time(), utc)
+        db.add(Review(cycle_id=closed.id, employee_id=e.id, status=ReviewStatus.COMPLETED,
+                      self_rating=max(1, min(5, rating + rng.choice([-1, 0, 0, 1]))), self_submitted_at=done_at,
+                      self_comment="Delivered my main goals and helped new colleagues.",
+                      manager_rating=rating, manager_name=manager_name(e), completed_at=done_at,
+                      manager_comment=rng.choice(["Reliable and consistent.", "Great progress this half.",
+                                                  "Needs to focus on priorities.", "A role model for the team."])))
+        rated += 1
+
+    def goal(employee, title, kind, weight, target=None, current_value=0, unit=None, krs=()):
+        db.add(Goal(cycle_id=current.id, employee_id=employee.id, title=title, kind=kind, weight=weight,
+                    target_value=target, current_value=current_value, unit=unit,
+                    created_by_name=users[employee.user_id].full_name,
+                    key_results=[KeyResult(title=t, target=tg, current=c) for t, tg, c in krs]))
+
+    team = [e for e in employees if e.manager_id == manager_employee.id] if manager_employee else []
+    for e in employees:  # reviews of the open cycle
+        status, self_rating = ReviewStatus.SELF, None
+        if e.id != (employee_record.id if employee_record else None) and rng.random() < 0.35:
+            status, self_rating = ReviewStatus.MANAGER, rng.randint(3, 5)
+        db.add(Review(cycle_id=current.id, employee_id=e.id, status=status, self_rating=self_rating,
+                      self_comment="Good half so far; I want to grow in system design." if self_rating else None,
+                      self_submitted_at=ago(rng.randint(1, 10)) if self_rating else None))
+    db.flush()
+    for e in team:
+        goal(e, "Reduce API response time", "okr", 3, krs=[("p95 latency under 200 ms", 1, rng.choice([0, 1])),
+                                                         ("Add caching to 5 endpoints", 5, rng.randint(1, 5))])
+        goal(e, "Close support tickets", "kpi", 1, target=40, current_value=rng.randint(10, 45), unit="tickets")
+    if employee_record:
+        goal(employee_record, "Mentor a junior developer", "kpi", 1, target=12, current_value=7, unit="sessions")
+
+    # 360 feedback for the demo employee: four answers, so the results are visible.
+    if employee_record:
+        own = db.scalar(select(Review).where(Review.cycle_id == current.id, Review.employee_id == employee_record.id))
+        peers = [e for e in team if e.id != employee_record.id][:4]
+        texts = [("Always happy to help with code reviews.", "Could share progress earlier."),
+                 ("Explains complex topics clearly.", None),
+                 ("Very reliable during releases.", "Take more time off!"),
+                 ("Writes great tests.", "Speak up more in planning meetings.")]
+        for peer, (good, better) in zip(peers, texts):
+            db.add(FeedbackRequest(review_id=own.id, reviewer_id=peer.user_id, relationship_=Relationship.PEER,
+                                   status=FeedbackStatus.SUBMITTED, rating=rng.randint(3, 5), strengths=good,
+                                   improvements=better, submitted_at=ago(rng.randint(1, 5))))
+        # …and the demo manager has a request to answer for another team member.
+        other = next((e for e in team if e.id != employee_record.id), None)
+        if other:
+            their = db.scalar(select(Review).where(Review.cycle_id == current.id, Review.employee_id == other.id))
+            db.add(FeedbackRequest(review_id=their.id, reviewer_id=manager_user.id,
+                                   relationship_=Relationship.MANAGER, status=FeedbackStatus.PENDING))
+        for author, kind, text in [(manager_user, "recognition", "Thanks for staying late to fix the release!"),
+                                   (hr_user, "recognition", "Your onboarding buddy work got great feedback."),
+                                   (manager_user, "development", "Try writing a short design doc before big changes.")]:
+            db.add(FeedbackNote(to_employee_id=employee_record.id, from_user_id=author.id, from_name=author.full_name,
+                                kind=kind, text=text, created_at=ago(rng.randint(1, 20))))
+
+    # ----- Onboarding: the newest hires and one recent leaver -----
+    onboarding_service.ensure_default_templates(db)
+    newest = sorted(employees, key=lambda e: e.hire_date, reverse=True)
+    newcomers = ([e for e in newest if e.manager_id == (manager_employee.id if manager_employee else None)][:1]
+                 + [e for e in newest if e.manager_id][:2])
+    checklists = 0
+    for e in dict.fromkeys(newcomers):
+        checklist = onboarding_service.create_for_employee(db, hr_user, e.id, ChecklistKind.ONBOARDING,
+                                                           start=today - timedelta(days=rng.randint(3, 10)))
+        for task in checklist.tasks:
+            if task.due_date < today - timedelta(days=1) and rng.random() < 0.75:
+                task.completed_at, task.completed_by_name = ago((today - task.due_date).days), "Demo data"
+        checklists += 1
+    leaver = max((e for e in all_employees if e.termination_date and e.manager_id),
+                 key=lambda e: e.termination_date, default=None)
+    if leaver:
+        checklist = onboarding_service.create_for_employee(db, hr_user, leaver.id, ChecklistKind.OFFBOARDING,
+                                                           start=today + timedelta(days=5))
+        checklists += 1
+    db.commit()
+
+    # ----- Learning: programs and enrollments -----
+    programs = {}
+    for title, provider, delivery, hours, capacity, cert, comps, days in [
+        ("Advanced Python", "PyAcademy", "Online", 24, 12, "Certified Python Developer", {"Python": 4}, 14),
+        ("SQL for analysts", "DataCamp", "Online", 12, None, None, {"SQL": 3}, 7),
+        ("React in depth", "Frontend Masters", "Online", 20, 15, None, {"React": 4, "JavaScript": 4}, 21),
+        ("Leadership essentials", "Bilkent Executive Education", "Classroom", 16, 10,
+         "Leadership Essentials Certificate", {"Leadership": 3, "Communication": 4}, 30),
+        ("Negotiation skills", "Sales Academy", "Classroom", 8, 20, None, {"Negotiation": 4}, 10),
+        ("Cloud & DevOps foundations", "CloudSchool", "Blended", 18, 12, "Cloud Practitioner",
+         {"Cloud & DevOps": 3, "System design": 3}, 18),
+        ("Test automation", "QA Guild", "Online", 14, None, None, {"Software testing": 4}, 25),
+    ]:
+        program = TrainingProgram(title=title, provider=provider, delivery=delivery, duration_hours=hours,
+                                  capacity=capacity, certificate_name=cert, start_date=today + timedelta(days=days),
+                                  description=f"{title} with hands-on exercises and a final project.",
+                                  competencies=[TrainingCompetency(competency_id=cid[n], level_gained=lvl)
+                                                for n, lvl in comps.items()])
+        db.add(program)
+        programs[title] = program
+    db.flush()
+    enrollments = 0
+
+    def enroll(employee, title, status, days_ago):
+        nonlocal enrollments
+        program = programs[title]
+        manager = everyone.get(employee.manager_id)
+        decided = status != EnrollmentStatus.REQUESTED
+        db.add(Enrollment(program_id=program.id, employee_id=employee.id,
+                          employee_name=f"{employee.first_name} {employee.last_name}", status=status,
+                          decided_by_name=users[manager.user_id].full_name if decided and manager else None,
+                          decided_at=ago(days_ago - 1) if decided else None,
+                          completed_at=ago(days_ago - 5) if status == EnrollmentStatus.COMPLETED else None,
+                          created_at=ago(days_ago), updated_at=ago(days_ago)))
+        if status == EnrollmentStatus.COMPLETED:  # like the service: the training raises the levels
+            for item in program.competencies:
+                row = db.scalar(select(EmployeeCompetency).where(EmployeeCompetency.employee_id == employee.id,
+                                                                 EmployeeCompetency.competency_id == item.competency_id))
+                if row is None:
+                    db.add(EmployeeCompetency(employee_id=employee.id, competency_id=item.competency_id,
+                                              level=item.level_gained, assessed_by_name="Training completed"))
+                elif row.level < item.level_gained:
+                    row.level, row.assessed_by_name = item.level_gained, "Training completed"
+        if status == EnrollmentStatus.COMPLETED and program.certificate_name:
+            db.add(Qualification(employee_id=employee.id, kind="certificate", title=program.certificate_name,
+                                 institution=program.provider, obtained_on=today - timedelta(days=days_ago - 5)))
+        enrollments += 1
+
+    if employee_record:
+        enroll(employee_record, "SQL for analysts", EnrollmentStatus.COMPLETED, 60)
+        enroll(employee_record, "Cloud & DevOps foundations", EnrollmentStatus.REQUESTED, 2)  # for the manager
+    for e in rng.sample([x for x in employees if x.manager_id and x is not employee_record], 24):
+        enroll(e, rng.choice(list(programs)), rng.choice([EnrollmentStatus.APPROVED, EnrollmentStatus.APPROVED,
+                                                          EnrollmentStatus.COMPLETED, EnrollmentStatus.REQUESTED]),
+               rng.randint(3, 90))
+
+    # ----- Career paths -----
+    paths = 0
+    for name, titles in [
+        ("Backend engineering", ["Junior Backend Developer", "Backend Developer", "Senior Backend Developer",
+                                 "Engineering Manager"]),
+        ("Frontend engineering", ["Junior Frontend Developer", "Frontend Developer", "Senior Frontend Developer",
+                                  "Engineering Manager"]),
+        ("Technical leadership", ["Senior Backend Developer", "Software Architect", "Head of Engineering"]),
+        ("Quality engineering", ["QA Engineer", "QA Lead", "Head of Quality Assurance"]),
+        ("Sales", ["Sales Representative", "Account Executive", "Sales Manager", "Head of Sales"]),
+    ]:
+        found = [position(t) for t in titles]
+        if all(found):
+            db.add(CareerPath(name=name, description=f"The usual growth path in {name.lower()}.",
+                              steps=[CareerPathStep(position_id=p.id, step_no=i + 1) for i, p in enumerate(found)]))
+            paths += 1
+
+    # ----- Potential ratings (by the manager) for the 9-box grid -----
+    last_ratings = {r.employee_id: r.manager_rating for r in db.scalars(
+        select(Review).where(Review.cycle_id == closed.id))}
+    potentials: dict[int, str] = {}
+    for e in employees:
+        manager = everyone.get(e.manager_id)
+        if manager is None or e.id not in last_ratings or rng.random() < 0.15:
+            continue
+        rating = last_ratings[e.id]
+        weights = [40, 50, 10] if rating <= 2 else [20, 60, 20] if rating == 3 else [8, 47, 45]
+        potentials[e.id] = rng.choices(["low", "medium", "high"], weights=weights)[0]
+        db.add(PotentialRating(employee_id=e.id, potential=potentials[e.id], rated_by_id=manager.user_id,
+                               rated_by_name=users[manager.user_id].full_name, created_at=ago(rng.randint(20, 60))))
+
+    # ----- Critical positions and successors -----
+    def successors_for(title: str, from_titles: list[str], readiness: list[str], reason: str):
+        critical_pos = position(title)
+        if critical_pos is None:
+            return
+        cp = CriticalPosition(position_id=critical_pos.id, reason=reason)
+        db.add(cp)
+        db.flush()
+        pool = [e for e in employees if e.position_id in {p.id for p in map(position, from_titles) if p}]
+        pool.sort(key=lambda e: (potentials.get(e.id) != "high", -(last_ratings.get(e.id) or 0)))
+        for e, ready in zip(pool, readiness):
+            db.add(Successor(critical_position_id=cp.id, employee_id=e.id, readiness=ready,
+                             nominated_by_name=hr_user.full_name, created_at=ago(rng.randint(5, 40))))
+
+    successors_for("Chief Executive Officer", ["Head of Engineering", "Head of Sales", "Head of Finance"],
+                   [Readiness.ONE_TWO_YEARS, Readiness.THREE_PLUS_YEARS], "Single point of leadership")
+    successors_for("Head of Engineering", ["Engineering Manager", "Software Architect", "Head of Backend"],
+                   [Readiness.NOW, Readiness.ONE_TWO_YEARS], "Owns the technology strategy")
+    successors_for("Head of Backend", ["Senior Backend Developer"],
+                   [Readiness.ONE_TWO_YEARS, Readiness.THREE_PLUS_YEARS], "Critical for the payments roadmap")
+    successors_for("Software Architect", ["Senior Frontend Developer"], [Readiness.THREE_PLUS_YEARS],
+                   "Only one architect in the company")
+    successors_for("Head of Sales", ["Sales Manager"], [Readiness.NOW, Readiness.ONE_TWO_YEARS],
+                   "Key customer relationships")
+    db.commit()
+    return {"competencies": len(competencies), "assessed_levels": assessed, "reviews": rated,
+            "trainings": len(programs), "enrollments": enrollments, "career_paths": paths,
+            "potential_ratings": len(potentials),
+            "checklists": checklists,
+            "applications": db.query(Application).count(), "candidate": DEMO_CANDIDATE[0]}

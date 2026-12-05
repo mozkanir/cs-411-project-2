@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My applications · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .app-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; padding: 18px 22px; border-bottom: 1px solid var(--line); align-items: center; }
+    .app-row:last-child { border-bottom: 0; }
+    .app-row h4 { margin: 0; font-size: 15px; }
+    .app-row .meta { font-size: 12.5px; color: var(--ink-3); }
+    .steps { display: flex; gap: 6px; grid-column: 1 / -1; margin-top: 8px; }
+    .steps i { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+    .steps i.on { background: var(--ink); }
+    .steps.hired i.on { background: var(--green); }
+    .steps.rejected i.on { background: var(--red); }
+  </style>
+</head>
+<body data-page="applications" data-roles="candidate,employee">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="myApplicationsPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Careers</div><h1>My applications</h1></div>
+      <div class="actions"><a class="btn" :href="openJobsLink">Browse open jobs</a></div>
+    </div>
+
+    <article class="card flush rise">
+      <template x-for="a in applications" :key="a.id">
+        <div class="app-row">
+          <div>
+            <h4 x-text="a.posting_title"></h4>
+            <div class="meta" x-text="`${a.department_name} · applied ${fmt.date(a.created_at)} · updated ${fmt.ago(a.updated_at)}`"></div>
+            <div class="meta" x-show="a.upcoming_interview" style="color:var(--blue); font-weight:600"
+                 x-text="`Interview on ${fmt.dateTime(a.upcoming_interview)}`"></div>
+          </div>
+          <span class="chip" :class="TALENT.stageChip[a.status]" x-text="a.status_label"></span>
+          <div class="steps" :class="a.status">
+            <template x-for="(s, i) in stages" :key="s"><i :class="progress(a) > i && 'on'"></i></template>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="loaded && !applications.length">
+        <b>No applications yet</b>When you apply for a job, you can follow its progress here.
+      </div>
+    </article>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function myApplicationsPage() {
+    return {
+      TALENT, applications: [], stages: [], loaded: false, openJobsLink: '/careers.html',
+      async init() {
+        const user = await window.session;
+        this.openJobsLink = user.roles.includes('employee') ? '/jobs.html' : '/careers.html';
+        const [apps, settings] = await Promise.all([api.get('/api/applications/mine'), api.get('/api/recruitment/settings')]);
+        this.applications = apps;
+        this.stages = [...settings.open_stages, 'hired'];
+        this.loaded = true;
+      },
+      /** Number of filled progress segments. A rejected application keeps the stage it reached. */
+      progress(a) {
+        if (a.status === 'hired') return this.stages.length;
+        if (a.status === 'rejected') return this.stages.length;
+        return this.stages.indexOf(a.status) + 1;
+      },
+    };
+  }
+</script>
+</body>
+</html>
