@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recruitment · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+    .column { background: #eceef2; border-radius: var(--r-lg); padding: 12px; min-height: 240px; display: flex; flex-direction: column; gap: 8px; }
+    .column header { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px; padding: 2px 4px 6px; }
+    .column header .num { color: var(--ink-3); font-weight: 600; }
+    .cand { background: var(--surface); border-radius: var(--r-md); padding: 12px 14px; text-decoration: none; display: grid; gap: 6px;
+            box-shadow: 0 1px 2px #0e0f120d; transition: transform .12s ease; }
+    .cand:hover { transform: translateY(-1px); }
+    .cand b { font-weight: 650; font-size: 13.5px; }
+    .cand .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); }
+    .counts { display: flex; gap: 6px; flex-wrap: wrap; }
+    .table td .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  </style>
+</head>
+<body data-page="recruitment" data-roles="recruiter,hr,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="recruitmentPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Talent acquisition</div><h1>Recruitment</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'requisitions' && 'on'" @click="show('requisitions')">Requisitions</button>
+          <button :class="tab === 'postings' && 'on'" @click="show('postings')" x-show="recruiting">Postings</button>
+          <button :class="tab === 'pipeline' && 'on'" @click="show('pipeline')" x-show="recruiting">Pipeline</button>
+        </div>
+        <button class="btn" x-show="tab === 'requisitions' && canRequest" @click="openRequisition()">New requisition</button>
+      </div>
+    </div>
+
+    <!-- Requisitions -->
+    <article class="card flush rise" x-show="tab === 'requisitions'">
+      <div class="toolbar">
+        <select class="input" x-model="reqStatus" @change="loadRequisitions()">
+          <option value="">All requisitions</option>
+          <option value="pending">Pending approval</option>
+          <option value="approved">Approved</option>
+          <option value="closed">Filled</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <span class="muted" style="font-size:13px" x-text="`${requisitions.length} shown`"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Position</th><th>Seats</th><th>Requested by</th><th>Hiring manager</th><th>Status</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            <template x-for="r in requisitions" :key="r.id">
+              <tr>
+                <td><b x-text="r.position_title"></b><div class="muted" style="font-size:12.5px" x-text="r.department_name"></div>
+                  <div class="muted" style="font-size:12.5px" x-show="r.reason" x-text="r.reason"></div></td>
+                <td class="num" x-text="`${r.filled} / ${r.seats}`"></td>
+                <td><span x-text="r.requested_by_name"></span><div class="muted" style="font-size:12.5px" x-text="fmt.date(r.created_at)"></div></td>
+                <td class="muted" x-text="r.hiring_manager_name || '—'"></td>
+                <td><span class="chip" :class="TALENT.requisitionChip[r.status]" x-text="TALENT.requisition[r.status]"></span>
+                  <div class="muted" style="font-size:12px; margin-top:4px" x-show="r.decision_note" x-text="r.decision_note"></div></td>
+                <td><div class="actions">
+                  <button class="btn sm" x-show="r.can_decide" @click="decide(r, true)">Approve</button>
+                  <button class="btn danger sm" x-show="r.can_decide" @click="openReject(r)">Reject</button>
+                  <button class="btn sm" x-show="recruiting && r.status === 'approved' && !r.posting_id" @click="openPublish(r)">Publish job</button>
+                  <button class="btn light sm" x-show="recruiting && r.posting_id" @click="openPipeline(r.posting_id)">Pipeline</button>
+                </div></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="empty" x-show="loaded.requisitions && !requisitions.length">
+        <b>No requisitions</b><span x-text="canRequest ? 'Need to hire? Open a requisition for a position with free seats.' : 'Approved requisitions appear here.'"></span>
+      </div>
+    </article>
+
+    <!-- Postings -->
+    <article class="card flush rise" x-show="tab === 'postings'">
+      <div class="toolbar">
+        <select class="input" x-model="postingStatus" @change="loadPostings()">
+          <option value="published">Published</option><option value="closed">Closed</option><option value="">All postings</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Job</th><th>Visibility</th><th>Hired</th><th>Applications by stage</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            <template x-for="p in postings" :key="p.id">
+              <tr>
+                <td><b x-text="p.title"></b><div class="muted" style="font-size:12.5px"
+                     x-text="`${p.department_name} · ${p.closes_on ? 'closes ' + fmt.date(p.closes_on) : 'open until filled'}`"></div></td>
+                <td><span class="chip" x-text="TALENT.visibility[p.visibility]"></span></td>
+                <td class="num" x-text="`${p.filled} / ${p.seats}`"></td>
+                <td><div class="counts">
+                  <template x-for="s in settings.stages" :key="s">
+                    <span class="chip" :class="TALENT.stageChip[s]" x-show="p.stage_counts[s]" x-text="`${TALENT.stageLabel(s)} ${p.stage_counts[s]}`"></span>
+                  </template>
+                  <span class="muted" x-show="!Object.keys(p.stage_counts).length">No applications yet</span>
+                </div></td>
+                <td><div class="actions">
+                  <a class="btn light sm" x-show="p.visibility !== 'internal' && p.status === 'published'" :href="`/careers.html?job=${p.id}`" target="_blank">Public page</a>
+                  <button class="btn light sm" @click="openPipeline(p.id)">Pipeline</button>
+                  <button class="btn danger sm" x-show="p.status === 'published'" @click="closePosting(p)">Close</button>
+                </div></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="empty" x-show="loaded.postings && !postings.length"><b>No postings</b>Publish an approved requisition to start receiving applications.</div>
+    </article>
+
+    <!-- Pipeline -->
+    <section x-show="tab === 'pipeline'">
+      <div class="card flush rise" style="margin-bottom:14px">
+        <div class="toolbar">
+          <select class="input" x-model.number="postingId" @change="loadPipeline()" style="min-width:260px">
+            <option value="0">All open jobs</option>
+            <template x-for="p in openPostings" :key="p.id"><option :value="p.id" x-text="p.title + ' · ' + p.department_name"></option></template>
+          </select>
+          <select class="input" x-model="sort" @change="loadPipeline()">
+            <option value="score">Best match first</option><option value="newest">Newest first</option><option value="name">By name</option>
+          </select>
+          <input class="input" style="max-width:110px" type="number" min="0" max="100" placeholder="Min. score"
+                 x-model="minScore" @input.debounce.400ms="loadPipeline()">
+          <span class="muted" style="font-size:13px" x-text="`${pipelineTotal} applications`"></span>
+        </div>
+      </div>
+      <div class="board">
+        <template x-for="s in settings.stages" :key="s">
+          <div class="column">
+            <header><span x-text="TALENT.stageLabel(s)"></span><span class="num" x-text="byStage(s).length"></span></header>
+            <template x-for="a in byStage(s)" :key="a.id">
+              <a class="cand" :href="`/application.html?id=${a.id}`">
+                <b x-text="a.full_name"></b>
+                <div class="row">
+                  <span class="chip" :class="TALENT.scoreChip(a.match_score)" x-text="TALENT.score(a.match_score)"></span>
+                  <span class="chip dark" x-show="a.internal">Internal</span>
+                </div>
+                <div class="row"><span x-show="!postingId" x-text="a.posting_title"></span><span x-text="fmt.ago(a.created_at)"></span></div>
+              </a>
+            </template>
+          </div>
+        </template>
+      </div>
+      <p class="muted" style="font-size:12.5px" x-show="pipelineTotal > 100">Showing the first 100 applications; filter by job or score to narrow down.</p>
+    </section>
+
+    <!-- New requisition -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'requisition'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="createRequisition" novalidate>
+        <h2>New job requisition</h2>
+        <p class="sub">HR reviews the request. After approval, a recruiter publishes the job.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Position</label>
+          <select class="input" x-model.number="form.position_id">
+            <option value="">Choose a position with free seats</option>
+            <template x-for="p in positions" :key="p.id">
+              <option :value="p.id" :disabled="!p.vacant" x-text="`${p.title} · ${p.department_name} — ${p.vacant} free`"></option>
+            </template>
+          </select></div>
+        <div class="field"><label>Seats</label><input class="input" type="number" min="1" max="50" x-model.number="form.seats"></div>
+        <div class="field"><label>Reason</label><textarea class="input" rows="3" x-model="form.reason" placeholder="Why is this hire needed?"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Send to HR</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Reject requisition -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'reject'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="decide(selected, false)" novalidate>
+        <h2>Reject requisition</h2>
+        <p class="sub" x-text="selected && `${selected.position_title} · requested by ${selected.requested_by_name}`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Reason for the manager</label><textarea class="input" rows="3" x-model="form.note"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn danger" :disabled="busy">Reject</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Publish posting -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'publish'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="publish" novalidate style="max-width:620px">
+        <h2>Publish job</h2>
+        <p class="sub" x-text="selected && `${selected.position_title} · ${selected.department_name} · ${selected.seats} seat(s)`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Title</label><input class="input" x-model="form.title"></div>
+        <div class="field"><label>Description</label><textarea class="input" rows="6" x-model="form.description"
+             placeholder="What the person will do, the team, and what we offer."></textarea></div>
+        <div class="grid-2">
+          <div class="field"><label>Location</label><input class="input" x-model="form.location" placeholder="Ankara / Hybrid"></div>
+          <div class="field"><label>Type</label>
+            <select class="input" x-model="form.employment_type"><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Contract</option></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Who can apply</label>
+            <select class="input" x-model="form.visibility">
+              <template x-for="(label, key) in TALENT.visibility" :key="key"><option :value="key" x-text="label"></option></template>
+            </select></div>
+          <div class="field"><label>Closes on <span class="muted">(optional)</span></label><input class="input" type="date" x-model="form.closes_on" :min="hr.today()"></div>
+        </div>
+        <p class="muted" style="font-size:12.5px">Applicants are scored against the competencies HR set for this position.</p>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Publish</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function recruitmentPage() {
+    return {
+      TALENT, hr, tab: 'requisitions', recruiting: false, canRequest: false,
+      settings: { stages: [] }, requisitions: [], reqStatus: '', postings: [], postingStatus: 'published',
+      openPostings: [], postingId: 0, sort: 'score', minScore: '', applications: [], pipelineTotal: 0,
+      positions: [], loaded: {}, modal: null, selected: null, form: {}, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        const session = Alpine.store('session');
+        this.recruiting = session.has('recruiter', 'hr');
+        this.canRequest = session.has('manager', 'hr');
+        this.settings = await api.get('/api/recruitment/settings');
+        const hash = location.hash.slice(1);
+        const start = ['requisitions', 'postings', 'pipeline'].includes(hash) ? hash : (session.has('recruiter') ? 'pipeline' : 'requisitions');
+        const posting = Number(new URLSearchParams(location.search).get('posting'));
+        if (posting) this.postingId = posting;
+        this.show(this.recruiting || start === 'requisitions' ? start : 'requisitions');
+      },
+      show(tab) {
+        this.tab = tab;
+        history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
+        if (tab === 'requisitions') this.loadRequisitions();
+        if (tab === 'postings') this.loadPostings();
+        if (tab === 'pipeline') this.loadPipeline();
+      },
+      async loadRequisitions() {
+        this.requisitions = (await api.get('/api/requisitions', { status: this.reqStatus, size: 100 })).items;
+        this.loaded.requisitions = true;
+      },
+      async loadPostings() {
+        this.postings = (await api.get('/api/postings', { status: this.postingStatus, size: 100 })).items;
+        this.loaded.postings = true;
+      },
+      async loadPipeline() {
+        if (!this.openPostings.length) this.openPostings = (await api.get('/api/postings', { status: 'published', size: 100 })).items;
+        const data = await api.get('/api/applications', {
+          posting_id: this.postingId || undefined, sort: this.sort, min_score: this.minScore, size: 100 });
+        this.applications = data.items;
+        this.pipelineTotal = data.total;
+      },
+      byStage(stage) { return this.applications.filter((a) => a.stage === stage); },
+      openPipeline(postingId) { this.postingId = postingId; this.show('pipeline'); },
+
+      async run(action, success) {
+        this.busy = true; this.error = '';
+        try { await action(); Alpine.store('toast').show(success); return true; }
+        catch (err) { if (this.modal) this.error = err.message; else Alpine.store('toast').error(err); }
+        finally { this.busy = false; }
+      },
+      async openRequisition() {
+        this.error = ''; this.form = { position_id: '', seats: 1, reason: '' };
+        this.positions = await api.get('/api/positions');
+        this.modal = 'requisition';
+      },
+      async createRequisition() {
+        if (!this.form.position_id) { this.error = 'Choose a position.'; return; }
+        const ok = await this.run(() => api.post('/api/requisitions', { ...this.form, reason: this.form.reason || null }), 'Requisition sent to HR');
+        if (ok) { this.modal = null; this.loadRequisitions(); }
+      },
+      openReject(r) { this.selected = r; this.form = { note: '' }; this.error = ''; this.modal = 'reject'; },
+      async decide(r, approve) {
+        const verb = approve ? 'approve' : 'reject';
+        const ok = await this.run(() => api.post(`/api/requisitions/${r.id}/${verb}`, { note: approve ? null : this.form.note || null }),
+          approve ? 'Requisition approved' : 'Requisition rejected');
+        if (ok) { this.modal = null; this.loadRequisitions(); }
+      },
+      openPublish(r) {
+        this.selected = r; this.error = '';
+        this.form = { title: r.position_title, description: '', location: '', employment_type: 'Full-time', visibility: 'both', closes_on: '' };
+        this.modal = 'publish';
+      },
+      async publish() {
+        const body = { ...this.form, location: this.form.location || null, closes_on: this.form.closes_on || null };
+        const ok = await this.run(() => api.post(`/api/requisitions/${this.selected.id}/posting`, body), 'Job published');
+        if (ok) { this.modal = null; this.openPostings = []; this.loadRequisitions(); }
+      },
+      async closePosting(p) {
+        if (!confirm(`Close "${p.title}"? It will no longer accept applications.`)) return;
+        if (await this.run(() => api.post(`/api/postings/${p.id}/close`), 'Posting closed')) { this.openPostings = []; this.loadPostings(); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

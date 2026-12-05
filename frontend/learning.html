@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learning · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .programs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .program { display: flex; flex-direction: column; gap: 8px; }
+    .program h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .program .meta { color: var(--ink-3); font-size: 12.5px; }
+    .program .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+    .comp-row { display: grid; grid-template-columns: 1fr 150px 34px; gap: 8px; margin-bottom: 8px; }
+  </style>
+</head>
+<body data-page="learning" data-roles="employee,manager,hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="learningPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Development</div><h1>Learning</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'catalog' && 'on'" @click="show('catalog')">Trainings</button>
+          <button :class="tab === 'mine' && 'on'" @click="show('mine')" x-show="isEmployee">My trainings</button>
+          <button :class="tab === 'approvals' && 'on'" @click="show('approvals')" x-show="isManager || isHR">Approvals <span x-show="approvalCount" x-text="`(${approvalCount})`"></span></button>
+          <button :class="tab === 'manage' && 'on'" @click="show('manage')" x-show="isHR">Manage</button>
+        </div>
+        <button class="btn" x-show="tab === 'manage'" @click="openProgram(null)">New training</button>
+      </div>
+    </div>
+
+    <div class="programs" x-show="tab === 'catalog'">
+      <template x-for="p in programs.filter((x) => x.status === 'open')" :key="p.id">
+        <article class="card program rise">
+          <h3 x-text="p.title"></h3>
+          <div class="meta" x-text="[p.provider, p.delivery, p.duration_hours && `${p.duration_hours} h`, p.start_date && `starts ${fmt.date(p.start_date)}`].filter(Boolean).join(' · ')"></div>
+          <div class="muted" style="font-size:13px" x-text="p.description"></div>
+          <div class="chips"><template x-for="c in p.competencies" :key="c.competency_id"><span class="chip blue" x-text="`${c.competency_name} → ${c.level_gained}`"></span></template>
+            <span class="chip green" x-show="p.certificate_name" x-text="`🎓 ${p.certificate_name}`"></span></div>
+          <div class="foot">
+            <span class="muted" style="font-size:12.5px" x-text="p.capacity ? `${p.seats_taken} / ${p.capacity} seats` : 'Open seats'"></span>
+            <span class="chip" :class="p.my_status === 'completed' ? 'green' : 'orange'" x-show="p.my_status && !['rejected','cancelled'].includes(p.my_status)" x-text="p.my_status"></span>
+            <button class="btn sm" x-show="isEmployee && (!p.my_status || ['rejected','cancelled'].includes(p.my_status))" @click="enroll(p)">Enroll</button>
+          </div>
+        </article>
+      </template>
+    </div>
+
+    <article class="card flush rise" x-show="tab === 'mine' || tab === 'approvals'">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Training</th><th x-show="tab === 'approvals'">Employee</th><th>Requested</th><th>Status</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="e in enrollments" :key="e.id">
+          <tr><td><b x-text="e.program_title"></b><div class="muted" style="font-size:12.5px" x-show="e.note" x-text="e.note"></div></td>
+            <td x-show="tab === 'approvals'" x-text="e.employee_name"></td>
+            <td class="muted" x-text="fmt.date(e.created_at)"></td>
+            <td><span class="chip" :class="{ requested: 'orange', approved: 'blue', completed: 'green', rejected: 'red' }[e.status]" x-text="e.status"></span>
+              <div class="muted" style="font-size:12px" x-show="e.decided_by_name" x-text="`by ${e.decided_by_name}`"></div></td>
+            <td class="right">
+              <button class="btn sm" x-show="e.can_decide" @click="decide(e, true)">Approve</button>
+              <button class="btn danger sm" x-show="e.can_decide" @click="decide(e, false)">Reject</button>
+              <button class="btn light sm" x-show="e.can_cancel && tab === 'mine'" @click="cancel(e)">Cancel</button></td></tr>
+        </template></tbody>
+      </table></div>
+      <div class="empty" x-show="!enrollments.length"><b x-text="tab === 'mine' ? 'No trainings yet' : 'Nothing to approve'"></b></div>
+    </article>
+
+    <section class="bento" x-show="tab === 'manage'">
+      <article class="card flush span-6 rise">
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Training</th><th>Seats</th><th>Status</th></tr></thead>
+          <tbody><template x-for="p in programs" :key="p.id">
+            <tr style="cursor:pointer" :style="selected && selected.id === p.id && 'background:var(--bg)'" @click="selectProgram(p)">
+              <td><b x-text="p.title"></b><div class="muted" style="font-size:12.5px" x-text="p.provider || ''"></div></td>
+              <td class="num" x-text="p.capacity ? `${p.seats_taken}/${p.capacity}` : p.seats_taken"></td>
+              <td><span class="chip" :class="p.status === 'open' && 'green'" x-text="p.status"></span></td></tr>
+          </template></tbody>
+        </table></div>
+      </article>
+      <article class="card span-6 rise" x-show="selected">
+        <div class="card-head"><h3 x-text="selected && selected.title"></h3><button class="link-btn" @click="openProgram(selected)">Edit</button></div>
+        <template x-for="e in participants" :key="e.id">
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--line)">
+            <span><b x-text="e.employee_name"></b> <span class="chip" x-text="e.status"></span></span>
+            <button class="btn sm" x-show="e.can_complete" @click="complete(e)">Mark completed</button></div>
+        </template>
+        <div class="empty" style="padding:20px" x-show="!participants.length">No participants yet.</div>
+      </article>
+    </section>
+
+    <div class="modal-backdrop fade-in" x-show="modal" x-cloak @keydown.escape.window="modal = false" @click.self="modal = false">
+      <form class="modal" @submit.prevent="saveProgram" novalidate style="max-width:640px; max-height:90vh; overflow-y:auto">
+        <h2 x-text="form.id ? 'Edit training' : 'New training'"></h2>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Title</label><input class="input" x-model="form.title"></div>
+        <div class="field"><label>Description</label><textarea class="input" rows="2" x-model="form.description"></textarea></div>
+        <div class="grid-2"><div class="field"><label>Provider</label><input class="input" x-model="form.provider"></div>
+          <div class="field"><label>Delivery</label><select class="input" x-model="form.delivery"><option>Online</option><option>Classroom</option><option>Blended</option></select></div></div>
+        <div class="grid-2"><div class="field"><label>Start date</label><input class="input" type="date" x-model="form.start_date"></div>
+          <div class="field"><label>Hours</label><input class="input" type="number" min="1" x-model.number="form.duration_hours"></div></div>
+        <div class="grid-2"><div class="field"><label>Capacity <span class="muted">(empty: unlimited)</span></label><input class="input" type="number" min="1" x-model.number="form.capacity"></div>
+          <div class="field"><label>Status</label><select class="input" x-model="form.status"><option value="open">Open</option><option value="closed">Closed</option></select></div></div>
+        <div class="field"><label>Certificate <span class="muted">(added to the employee's qualifications)</span></label><input class="input" x-model="form.certificate_name"></div>
+        <label class="label">Competencies developed (level reached)</label>
+        <template x-for="(c, i) in form.competencies" :key="i">
+          <div class="comp-row"><select class="input" x-model.number="c.competency_id"><option value="">Competency</option>
+            <template x-for="k in catalog" :key="k.id"><option :value="k.id" x-text="k.name"></option></template></select>
+            <select class="input" x-model.number="c.level_gained"><template x-for="(label, v) in TALENT.levels" :key="v"><option :value="v" x-text="`${v} · ${label}`"></option></template></select>
+            <button type="button" class="icon-btn" @click="form.competencies.splice(i, 1)">✕</button></div>
+        </template>
+        <button type="button" class="link-btn" @click="form.competencies.push({ competency_id: '', level_gained: 3 })">+ Competency</button>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = false">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function learningPage() {
+    return {
+      TALENT, tab: 'catalog', isEmployee: false, isManager: false, isHR: false, programs: [], enrollments: [], approvalCount: 0,
+      selected: null, participants: [], catalog: [], modal: false, form: {}, busy: false, error: '',
+      async init() {
+        const user = await window.session;
+        this.isEmployee = user.roles.includes('employee'); this.isManager = user.roles.includes('manager'); this.isHR = user.roles.includes('hr');
+        if (this.isManager || this.isHR) this.approvalCount = (await api.get('/api/enrollments', { scope: 'approvals' })).length;
+        const hash = location.hash.slice(1);
+        this.show(['catalog', 'mine', 'approvals', 'manage'].includes(hash) ? hash : 'catalog');
+      },
+      async show(tab) {
+        this.tab = tab; history.replaceState(null, '', `#${tab}`);
+        if (tab === 'catalog' || tab === 'manage') this.programs = await api.get('/api/trainings');
+        if (tab === 'mine') this.enrollments = await api.get('/api/enrollments');
+        if (tab === 'approvals') { this.enrollments = await api.get('/api/enrollments', { scope: 'approvals' }); this.approvalCount = this.enrollments.length; }
+        if (tab === 'manage' && this.selected) this.selectProgram(this.selected);
+      },
+      async act(action, message) {
+        try { await action(); Alpine.store('toast').show(message); await this.show(this.tab); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+      enroll(p) { return this.act(() => api.post(`/api/trainings/${p.id}/enroll`, {}), 'Request sent to your manager'); },
+      decide(e, approve) { return this.act(() => api.post(`/api/enrollments/${e.id}/${approve ? 'approve' : 'reject'}`, {}), approve ? 'Approved' : 'Rejected'); },
+      cancel(e) { return this.act(() => api.post(`/api/enrollments/${e.id}/cancel`), 'Enrollment cancelled'); },
+      complete(e) { return this.act(() => api.post(`/api/enrollments/${e.id}/complete`), 'Marked as completed'); },
+      async selectProgram(p) { this.selected = p; this.participants = await api.get('/api/enrollments', { scope: 'all', program_id: p.id }); },
+      async openProgram(p) {
+        if (!this.catalog.length) this.catalog = await api.get('/api/competencies');
+        this.form = p ? { ...p, competencies: p.competencies.map((c) => ({ competency_id: c.competency_id, level_gained: c.level_gained })) }
+                      : { title: '', description: '', provider: '', delivery: 'Online', start_date: '', duration_hours: null, capacity: null, certificate_name: '', status: 'open', competencies: [] };
+        this.error = ''; this.modal = true;
+      },
+      async saveProgram() {
+        const f = this.form;
+        const body = { title: f.title, description: f.description || null, provider: f.provider || null, delivery: f.delivery,
+                       start_date: f.start_date || null, duration_hours: f.duration_hours || null, capacity: f.capacity || null,
+                       certificate_name: f.certificate_name || null, status: f.status, competencies: f.competencies.filter((c) => c.competency_id) };
+        this.busy = true; this.error = '';
+        try {
+          if (f.id) await api.request('PUT', `/api/trainings/${f.id}`, body); else await api.post('/api/trainings', body);
+          Alpine.store('toast').show('Training saved'); this.modal = false; await this.show('manage');
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

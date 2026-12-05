@@ -28,6 +28,10 @@ const ICONS = {
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   inbox: '<path d="M4 13h4l2 3h4l2-3h4"/><path d="M5.5 5h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/>',
   team: '<circle cx="12" cy="7.5" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M6.5 20a5.5 5.5 0 0 1 11 0M1.5 19a3.5 3.5 0 0 1 4.5-3.4M22.5 19a3.5 3.5 0 0 0-4.5-3.4"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   org: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
 };
 
@@ -72,6 +76,22 @@ const NAV = [
     items: [
       { key: 'payslips', label: 'My payslips', href: '/payslips.html', icon: 'receipt', roles: ['employee'] },
       { key: 'payroll', label: 'Payroll', href: '/payroll.html', icon: 'wallet', roles: ['payroll'] },
+    ],
+  },
+  {
+    label: 'Talent',
+    items: [
+      { key: 'jobs', label: 'Open jobs', href: '/jobs.html', icon: 'briefcase', roles: ['employee'] },
+      { key: 'careers', label: 'Open jobs', href: '/careers.html', icon: 'briefcase', roles: ['candidate'] },
+      { key: 'applications', label: 'My applications', href: '/my-applications.html', icon: 'inbox', roles: ['candidate', 'employee'] },
+      { key: 'interviews', label: 'My interviews', href: '/interviews.html', icon: 'chat', roles: ['employee', 'manager', 'hr', 'recruiter'] },
+      { key: 'performance', label: 'Performance', href: '/performance.html', icon: 'target', roles: ['employee', 'manager', 'hr'] },
+      { key: 'onboarding', label: 'Onboarding', href: '/onboarding.html', icon: 'check', roles: ['employee', 'manager', 'hr', 'recruiter', 'payroll', 'executive', 'admin'] },
+      { key: 'learning', label: 'Learning', href: '/learning.html', icon: 'receipt', roles: ['employee', 'manager', 'hr'] },
+      { key: 'career', label: 'Career', href: '/career.html', icon: 'org', roles: ['employee', 'manager', 'hr', 'executive'] },
+      { key: 'skills', label: 'Skills', href: '/skills.html', icon: 'star', roles: ['employee', 'manager', 'hr'] },
+      { key: 'recruitment', label: 'Recruitment', href: '/recruitment.html', icon: 'users', roles: ['recruiter', 'hr', 'manager'] },
+      { key: 'competencies', label: 'Competencies', href: '/competencies.html', icon: 'star', roles: ['hr'] },
     ],
   },
   {

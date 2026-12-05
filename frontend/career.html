@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Career · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .step { border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px; display: grid; gap: 8px; }
+    .meter { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+    .meter i { display: block; height: 100%; background: var(--green); }
+    .path { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+    .path .chip.dark { font-weight: 700; }
+    .grid9 { display: grid; grid-template-columns: 34px repeat(3, 1fr); grid-template-rows: repeat(3, minmax(130px, auto)) 30px; gap: 8px; }
+    .cell { background: var(--surface); border-radius: var(--r-md); padding: 10px; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+    .cell header { font-weight: 700; font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; }
+    .cell.star { background: var(--lime); } .cell.good { background: var(--green-soft); } .cell.watch { background: var(--orange-soft); }
+    .cell button { border: 0; background: #ffffffb0; border-radius: 8px; padding: 3px 7px; text-align: left; font-size: 12.5px; }
+    .axis { display: grid; place-items: center; font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+    .axis.y { writing-mode: vertical-rl; transform: rotate(180deg); }
+    .succ { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  </style>
+</head>
+<body data-page="career" data-roles="employee,manager,hr,executive">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="careerPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Development</div><h1>Career &amp; succession</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'me' && 'on'" @click="show('me')" x-show="isEmployee">My career</button>
+          <button :class="tab === 'review' && 'on'" @click="show('review')" x-show="isManager || isHR || isExec">Talent review</button>
+          <button :class="tab === 'succession' && 'on'" @click="show('succession')" x-show="isHR || isExec">Succession</button>
+          <button :class="tab === 'paths' && 'on'" @click="show('paths')">Career paths</button>
+        </div>
+        <button class="btn" x-show="tab === 'succession' && isHR" @click="openCritical()">Mark critical position</button>
+        <button class="btn" x-show="tab === 'paths' && isHR" @click="openPath(null)">New path</button>
+      </div>
+    </div>
+
+    <!-- My career -->
+    <section x-show="tab === 'me' && view">
+      <template x-if="view">
+        <div class="bento">
+          <article class="card span-12 rise">
+            <div class="card-head"><h3 x-text="`You are a ${view.position_title}`"></h3><a href="/skills.html">My skills</a></div>
+            <template x-for="p in view.paths" :key="p.id">
+              <div class="path" style="margin-bottom:8px"><b x-text="p.name + ':'"></b>
+                <template x-for="(s, i) in p.steps" :key="s.position_id"><span><span class="chip" :class="s.position_id === view.position_id && 'dark'" x-text="s.position_title"></span><span x-show="i < p.steps.length - 1"> → </span></span></template></div>
+            </template>
+            <p class="muted" x-show="!view.paths.length">No career path includes your position yet. Ask HR.</p>
+          </article>
+          <template x-for="s in view.next_steps" :key="s.position_id">
+            <article class="card span-6 rise step">
+              <div style="display:flex; justify-content:space-between"><b x-text="s.position_title"></b><span class="muted" x-text="s.department_name"></span></div>
+              <div class="meter"><i :style="{ width: s.readiness + '%' }"></i></div>
+              <span class="muted" style="font-size:12.5px" x-text="`${s.readiness}% ready · ${s.path_name}`"></span>
+              <div class="chips"><template x-for="g in s.gaps" :key="g.competency_id"><span class="chip orange" x-text="`${g.competency_name} ${g.current} → ${g.required}`"></span></template>
+                <span class="chip green" x-show="!s.gaps.length">No skill gaps</span></div>
+              <div style="display:flex; gap:8px; margin-top:4px">
+                <a class="btn light sm" :href="`/skills.html?position=${s.position_id}`">Trainings for this step</a>
+                <a class="btn sm" x-show="s.open_posting_id" href="/jobs.html">Open internal job — apply</a></div>
+            </article>
+          </template>
+        </div>
+      </template>
+    </section>
+
+    <!-- Talent review: 9-box -->
+    <section x-show="tab === 'review'">
+      <div class="grid9">
+        <template x-for="pot in [2, 1, 0]" :key="pot">
+          <template x-for="col in [-1, 0, 1, 2]" :key="col">
+            <div :class="col === -1 ? 'axis y' : `cell ${cellClass(pot, col)}`" :style="col === -1 ? '' : ''">
+              <template x-if="col === -1"><span x-text="['Low', 'Medium', 'High'][pot] + ' potential'"></span></template>
+              <template x-if="col !== -1">
+                <div style="display:contents">
+                  <header><span x-text="label(pot, col)"></span><span x-text="inBox(pot, col).length"></span></header>
+                  <template x-for="e in inBox(pot, col).slice(0, 8)" :key="e.employee_id">
+                    <button type="button" @click="openPotential(e)" x-text="`${e.high_potential ? '★ ' : ''}${e.full_name}`"></button></template>
+                  <span class="muted" x-show="inBox(pot, col).length > 8" x-text="`+${inBox(pot, col).length - 8} more`"></span>
+                </div>
+              </template>
+            </div>
+          </template>
+        </template>
+        <div></div><div class="axis">Low performance (1–2)</div><div class="axis">Medium (3)</div><div class="axis">High performance (4–5)</div>
+      </div>
+      <article class="card rise" style="margin-top:14px">
+        <div class="card-head"><h3 x-text="`Not placed yet (${unplaced.length})`"></h3><span class="muted" style="font-size:12.5px">needs a completed review and a potential rating</span></div>
+        <div class="chips"><template x-for="e in unplaced.slice(0, 40)" :key="e.employee_id">
+          <button class="chip" style="border:0; cursor:pointer" @click="openPotential(e)" x-text="`${e.full_name}${e.performance ? ' · ' + e.performance + '/5' : ''}${e.potential ? ' · ' + e.potential : ''}`"></button></template></div>
+      </article>
+    </section>
+
+    <!-- Succession -->
+    <section class="bento" x-show="tab === 'succession'">
+      <template x-for="c in plan" :key="c.id">
+        <article class="card span-6 rise">
+          <div class="card-head"><h3 x-text="c.position_title"></h3>
+            <span class="chip" :class="c.at_risk ? 'red' : 'green'" x-text="c.at_risk ? 'At risk' : `${c.ready_now} ready now`"></span></div>
+          <div class="muted" style="font-size:12.5px; margin-bottom:8px" x-text="`${c.department_name} · ${c.incumbents} holder(s)${c.reason ? ' · ' + c.reason : ''}`"></div>
+          <template x-for="s in c.successors" :key="s.id">
+            <div class="succ"><span><b x-text="s.full_name"></b> <span class="muted" x-text="`· ${s.position_title}${s.performance ? ' · ' + s.performance + '/5' : ''}${s.potential ? ' · ' + s.potential + ' potential' : ''}`"></span></span>
+              <span><span class="chip" :class="{ ready_now: 'green', one_to_two_years: 'blue', three_plus_years: '' }[s.readiness]" x-text="readinessLabel[s.readiness]"></span>
+                <button class="link-btn" x-show="isHR" @click="removeSuccessor(s)">✕</button></span></div>
+          </template>
+          <div class="muted" style="font-size:13px" x-show="!c.successors.length">No successors yet.</div>
+          <button class="link-btn" style="margin-top:10px" x-show="isHR" @click="openNominate(c)">+ Nominate successor</button>
+        </article>
+      </template>
+      <div class="card empty span-12" x-show="!plan.length"><b>No critical positions</b>Mark the positions the company cannot afford to leave empty.</div>
+    </section>
+
+    <!-- Paths -->
+    <section class="bento" x-show="tab === 'paths'">
+      <template x-for="p in paths" :key="p.id">
+        <article class="card span-6 rise">
+          <div class="card-head"><h3 x-text="p.name"></h3><span><button class="link-btn" x-show="isHR" @click="openPath(p)">Edit</button></span></div>
+          <div class="path"><template x-for="(s, i) in p.steps" :key="s.position_id"><span><span class="chip" x-text="s.position_title"></span><span x-show="i < p.steps.length - 1"> → </span></span></template></div>
+          <p class="muted" style="font-size:13px" x-show="p.description" x-text="p.description"></p>
+        </article>
+      </template>
+    </section>
+
+    <!-- Potential -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'potential'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="savePotential" novalidate>
+        <h2 x-text="selected && selected.full_name"></h2>
+        <p class="sub" x-text="selected && `${selected.position_title} · last rating ${selected.performance ?? '—'}/5 · ${selected.box_label || 'not placed'}`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-if="selected && selected.can_rate">
+          <div><div class="field"><label>Potential</label><div class="seg-tabs">
+            <template x-for="p in ['low', 'medium', 'high']" :key="p"><button type="button" :class="form.potential === p && 'on'" @click="form.potential = p" x-text="p"></button></template></div></div>
+            <div class="field"><label>Note <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.note"></textarea></div></div>
+        </template>
+        <p class="muted" x-show="selected && !selected.can_rate">Only the employee's manager or HR can rate potential.</p>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Close</button><button class="btn" x-show="selected && selected.can_rate" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+
+    <!-- Critical position / nominate / path -->
+    <div class="modal-backdrop fade-in" x-show="['critical', 'nominate', 'path'].includes(modal)" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="submitForm" novalidate>
+        <h2 x-text="{ critical: 'Mark a critical position', nominate: 'Nominate a successor', path: form.id ? 'Edit career path' : 'New career path' }[modal]"></h2>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-if="modal === 'critical'">
+          <div><div class="field"><label>Position</label><select class="input" x-model.number="form.position_id"><option value="">Choose</option>
+            <template x-for="p in positions" :key="p.id"><option :value="p.id" x-text="`${p.title} · ${p.department_name}`"></option></template></select></div>
+            <div class="field"><label>Why is it critical?</label><textarea class="input" rows="2" x-model="form.reason"></textarea></div></div>
+        </template>
+        <template x-if="modal === 'nominate'">
+          <div><div class="field picker"><label>Employee</label>
+            <input class="input" x-model="query" @input.debounce.250ms="findPeople()" :placeholder="form.person ? form.person.full_name : 'Search by name'">
+            <div class="picker-menu" x-show="people.length"><template x-for="c in people" :key="c.employee_id">
+              <button type="button" @click="form.person = c; people = []; query = ''"><span><b x-text="c.full_name"></b><small x-text="c.position_title"></small></span></button></template></div></div>
+            <div class="field"><label>Readiness</label><select class="input" x-model="form.readiness">
+              <template x-for="(label, key) in readinessLabel" :key="key"><option :value="key" x-text="label"></option></template></select></div></div>
+        </template>
+        <template x-if="modal === 'path'">
+          <div><div class="field"><label>Name</label><input class="input" x-model="form.name"></div>
+            <div class="field"><label>Positions, junior to senior</label>
+              <template x-for="(pid, i) in form.position_ids" :key="i"><div style="display:flex; gap:8px; margin-bottom:8px">
+                <select class="input" x-model.number="form.position_ids[i]"><option value="">Position</option>
+                  <template x-for="p in positions" :key="p.id"><option :value="p.id" x-text="`${p.title} · ${p.department_name}`"></option></template></select>
+                <button type="button" class="icon-btn" @click="form.position_ids.splice(i, 1)">✕</button></div></template>
+              <button type="button" class="link-btn" @click="form.position_ids.push('')">+ Step</button></div></div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function careerPage() {
+    return {
+      tab: 'me', isEmployee: false, isManager: false, isHR: false, isExec: false,
+      view: null, entries: [], plan: [], paths: [], positions: [], selected: null, modal: null, form: {}, busy: false, error: '',
+      query: '', people: [],
+      readinessLabel: { ready_now: 'Ready now', one_to_two_years: '1–2 years', three_plus_years: '3+ years' },
+      labels: { '2,2': 'Star', '2,1': 'High potential', '2,0': 'Rough diamond', '1,2': 'High performer', '1,1': 'Core player',
+                '1,0': 'Inconsistent', '0,2': 'Trusted professional', '0,1': 'Effective', '0,0': 'Underperformer' },
+      get unplaced() { return this.entries.filter((e) => !e.box); },
+      label(pot, perf) { return this.labels[`${pot},${perf}`]; },
+      cellClass(pot, perf) { return pot + perf >= 4 ? 'star' : pot + perf === 3 ? 'good' : pot + perf <= 1 ? 'watch' : ''; },
+      inBox(pot, perf) { return this.entries.filter((e) => e.box === pot * 3 + perf + 1); },
+      async init() {
+        const user = await window.session;
+        const r = user.roles;
+        this.isEmployee = r.includes('employee'); this.isManager = r.includes('manager'); this.isHR = r.includes('hr'); this.isExec = r.includes('executive');
+        const hash = location.hash.slice(1);
+        this.show(['me', 'review', 'succession', 'paths'].includes(hash) ? hash : (this.isEmployee ? 'me' : 'review'));
+      },
+      async show(tab) {
+        this.tab = tab; history.replaceState(null, '', `#${tab}`);
+        if (tab === 'me') this.view = await api.get('/api/career/me');
+        if (tab === 'review') this.entries = await api.get('/api/talent-review');
+        if (tab === 'succession') this.plan = await api.get('/api/succession');
+        if (tab === 'paths') this.paths = await api.get('/api/career-paths');
+      },
+      openPotential(e) { this.selected = e; this.form = { potential: e.potential || 'medium', note: '' }; this.error = ''; this.modal = 'potential'; },
+      async savePotential() {
+        this.busy = true; this.error = '';
+        try { await api.post(`/api/talent-review/${this.selected.employee_id}/potential`, this.form);
+              Alpine.store('toast').show('Potential saved'); this.modal = null; await this.show('review'); }
+        catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+      async loadPositions() { if (!this.positions.length) this.positions = await api.get('/api/positions'); },
+      async openCritical() { await this.loadPositions(); this.form = { position_id: '', reason: '' }; this.error = ''; this.modal = 'critical'; },
+      openNominate(c) { this.selected = c; this.form = { person: null, readiness: 'one_to_two_years' }; this.query = ''; this.people = []; this.error = ''; this.modal = 'nominate'; },
+      async findPeople() { const q = this.query.trim(); this.people = q ? await api.get('/api/performance/colleagues', { q }) : []; },
+      async openPath(p) {
+        await this.loadPositions();
+        this.form = p ? { id: p.id, name: p.name, position_ids: p.steps.map((s) => s.position_id) } : { name: '', position_ids: ['', ''] };
+        this.error = ''; this.modal = 'path';
+      },
+      async submitForm() {
+        this.busy = true; this.error = '';
+        try {
+          if (this.modal === 'critical') await api.post('/api/succession', { position_id: this.form.position_id, reason: this.form.reason || null });
+          if (this.modal === 'nominate') {
+            if (!this.form.person) throw new Error('Choose an employee.');
+            await api.post(`/api/succession/${this.selected.id}/successors`, { employee_id: this.form.person.employee_id, readiness: this.form.readiness });
+          }
+          if (this.modal === 'path') {
+            const body = { name: this.form.name, position_ids: this.form.position_ids.filter(Boolean) };
+            if (this.form.id) await api.request('PUT', `/api/career-paths/${this.form.id}`, body); else await api.post('/api/career-paths', body);
+          }
+          Alpine.store('toast').show('Saved'); const tab = this.modal === 'path' ? 'paths' : 'succession'; this.modal = null; await this.show(tab);
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+      async removeSuccessor(s) {
+        try { await api.delete(`/api/successors/${s.id}`); Alpine.store('toast').show('Removed'); await this.show('succession'); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

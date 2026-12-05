@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .progress { height: 8px; border-radius: 5px; background: var(--line); overflow: hidden; min-width: 120px; }
+    .progress i { display: block; height: 100%; background: var(--green); border-radius: 5px; }
+    .task { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 13px 22px; border-bottom: 1px solid var(--line); }
+    .task:last-child { border-bottom: 0; }
+    .task.done b { text-decoration: line-through; color: var(--ink-3); }
+    .task small { display: block; color: var(--ink-3); font-size: 12.5px; }
+    .tick { width: 26px; height: 26px; border-radius: 8px; border: 1.5px solid var(--line-2); background: var(--surface); display: grid; place-items: center; }
+    .tick.on { background: var(--green); border-color: var(--green); color: #fff; }
+    .tick:disabled { opacity: .45; cursor: not-allowed; }
+    .tpl-row { display: grid; grid-template-columns: 1fr 120px 90px 34px; gap: 8px; margin-bottom: 8px; }
+    .late { color: var(--red); font-weight: 600; }
+  </style>
+</head>
+<body data-page="onboarding" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="onboardingPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Employee lifecycle</div><h1>Onboarding &amp; offboarding</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'tasks' && 'on'" @click="show('tasks')">My tasks</button>
+          <button :class="tab === 'checklists' && 'on'" @click="show('checklists')" x-show="isHR || isManager">Checklists</button>
+          <button :class="tab === 'templates' && 'on'" @click="show('templates')" x-show="isHR">Templates</button>
+        </div>
+        <button class="btn" x-show="tab === 'checklists' && isHR" @click="openStart()">Start checklist</button>
+        <button class="btn" x-show="tab === 'templates'" @click="openTemplate(null)">New template</button>
+      </div>
+    </div>
+
+    <!-- My tasks -->
+    <article class="card flush rise" x-show="tab === 'tasks'">
+      <div class="toolbar">
+        <label class="check"><input type="checkbox" x-model="includeDone" @change="loadTasks()"> Show completed</label>
+        <span class="muted" style="font-size:13px" x-text="`${tasks.filter((t) => !t.completed_at).length} open`"></span>
+      </div>
+      <template x-for="t in tasks" :key="t.id">
+        <div class="task" :class="t.completed_at && 'done'">
+          <button class="tick" :class="t.completed_at && 'on'" :disabled="!t.can_complete && !t.completed_at" @click="toggle(t)">
+            <span x-show="t.completed_at">✓</span></button>
+          <div><b x-text="t.title"></b>
+            <small x-text="`${t.employee_name} · ${t.kind} · ${t.responsible.toUpperCase()}${t.assignee_name ? '' : ' pool'}`"></small></div>
+          <span :class="t.overdue && 'late'" x-text="t.completed_at ? `Done by ${t.completed_by_name}` : (t.overdue ? `Overdue · ${fmt.date(t.due_date)}` : `Due ${fmt.date(t.due_date)}`)"></span>
+        </div>
+      </template>
+      <div class="empty" x-show="loaded.tasks && !tasks.length"><b>Nothing to do</b>Onboarding and offboarding tasks for you appear here.</div>
+    </article>
+
+    <!-- Checklists -->
+    <section x-show="tab === 'checklists'">
+      <div class="bento" x-show="isHR" style="margin-bottom:14px">
+        <article class="card span-4 rise"><div class="card-head"><h3>Onboarding in progress</h3></div><div class="stat num" x-text="summary.open_onboarding ?? '—'"></div></article>
+        <article class="card span-4 rise"><div class="card-head"><h3>Offboarding in progress</h3></div><div class="stat num" x-text="summary.open_offboarding ?? '—'"></div></article>
+        <article class="card span-4 rise"><div class="card-head"><h3>Overdue tasks</h3></div><div class="stat num" :style="summary.overdue_tasks && 'color:var(--red)'" x-text="summary.overdue_tasks ?? '—'"></div></article>
+      </div>
+      <article class="card flush rise">
+        <div class="toolbar">
+          <select class="input" x-model="kind" @change="loadChecklists()"><option value="">Onboarding and offboarding</option><option value="onboarding">Onboarding</option><option value="offboarding">Offboarding</option></select>
+          <select class="input" x-model="status" @change="loadChecklists()"><option value="open">In progress</option><option value="completed">Completed</option><option value="">All</option></select>
+        </div>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Employee</th><th>Type</th><th>Start</th><th>Progress</th><th>Overdue</th></tr></thead>
+          <tbody><template x-for="c in checklists" :key="c.id">
+            <tr style="cursor:pointer" @click="openChecklist(c)">
+              <td><b x-text="c.employee_name"></b><div class="muted" style="font-size:12.5px" x-text="c.department_name"></div></td>
+              <td><span class="chip" :class="c.kind === 'onboarding' ? 'green' : 'orange'" x-text="c.kind"></span></td>
+              <td class="num" x-text="fmt.date(c.start_date)"></td>
+              <td><div style="display:flex; gap:10px; align-items:center"><div class="progress"><i :style="{ width: c.progress + '%' }"></i></div><span class="num muted" x-text="`${c.done}/${c.total}`"></span></div></td>
+              <td><span class="chip" :class="c.overdue && 'red'" x-text="c.overdue"></span></td>
+            </tr>
+          </template></tbody>
+        </table></div>
+        <div class="empty" x-show="loaded.checklists && !checklists.length"><b>No checklists</b>Hiring or terminating an employee starts one automatically.</div>
+      </article>
+    </section>
+
+    <!-- Templates -->
+    <section class="bento" x-show="tab === 'templates'">
+      <template x-for="t in templates" :key="t.id">
+        <article class="card span-6 rise">
+          <div class="card-head"><h3 x-text="t.name"></h3><button class="link-btn" @click="openTemplate(t)">Edit</button></div>
+          <div class="chips" style="margin-bottom:10px">
+            <span class="chip" :class="t.kind === 'onboarding' ? 'green' : 'orange'" x-text="t.kind"></span>
+            <span class="chip" x-text="t.department_name || 'All departments'"></span>
+            <span class="chip red" x-show="!t.is_active">Inactive</span>
+          </div>
+          <template x-for="task in t.tasks" :key="task.id">
+            <div style="display:flex; justify-content:space-between; gap:10px; font-size:13px; padding:5px 0; border-bottom:1px solid var(--line)">
+              <span x-text="task.title"></span><span class="muted" x-text="`${task.responsible.toUpperCase()} · day ${task.due_offset_days >= 0 ? '+' : ''}${task.due_offset_days}`"></span>
+            </div>
+          </template>
+        </article>
+      </template>
+    </section>
+
+    <!-- Checklist detail -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'checklist'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal" style="max-width:640px; max-height:90vh; overflow-y:auto; padding:0">
+        <template x-if="detail">
+          <div>
+            <div style="padding:22px 22px 8px"><h2 x-text="`${detail.employee_name}: ${detail.kind}`"></h2>
+              <p class="sub" x-text="`${detail.template_name} · starts ${fmt.date(detail.start_date)} · ${detail.done} of ${detail.total} done`"></p></div>
+            <template x-for="t in detail.tasks" :key="t.id">
+              <div class="task" :class="t.completed_at && 'done'">
+                <button class="tick" :class="t.completed_at && 'on'" :disabled="!t.can_complete && !t.completed_at" @click="toggle(t, true)"><span x-show="t.completed_at">✓</span></button>
+                <div><b x-text="t.title"></b><small x-text="`${t.responsible.toUpperCase()} · ${t.assignee_name || 'pool'}`"></small></div>
+                <span :class="t.overdue && 'late'" x-text="t.completed_at ? 'Done' : fmt.date(t.due_date)"></span>
+              </div>
+            </template>
+            <div class="modal-foot" style="padding:14px 22px"><button class="btn light" @click="modal = null">Close</button></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Start checklist by hand -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'start'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="startChecklist" novalidate>
+        <h2>Start a checklist</h2>
+        <p class="sub">Checklists normally start automatically when an employee is hired or leaves.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field picker"><label>Employee</label>
+          <input class="input" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" :placeholder="picked ? picked.full_name : 'Search by name'">
+          <div class="picker-menu" x-show="pickerOpen && pickerResults.length">
+            <template x-for="r in pickerResults" :key="r.id"><button type="button" @click="pick(r)"><b x-text="r.full_name"></b></button></template>
+          </div></div>
+        <div class="field"><label>Type</label><select class="input" x-model="form.kind"><option value="onboarding">Onboarding</option><option value="offboarding">Offboarding</option></select></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Start</button></div>
+      </form>
+    </div>
+
+    <!-- Template editor -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'template'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveTemplate" novalidate style="max-width:680px; max-height:90vh; overflow-y:auto">
+        <h2 x-text="form.id ? 'Edit template' : 'New template'"></h2>
+        <p class="sub">Changes apply to new checklists; running checklists keep their tasks.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Name</label><input class="input" x-model="form.name"></div>
+          <div class="field"><label>Type</label><select class="input" x-model="form.kind"><option value="onboarding">Onboarding</option><option value="offboarding">Offboarding</option></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Department</label><select class="input" x-model="form.department_id">
+            <option value="">All departments (default)</option>
+            <template x-for="d in departments" :key="d.id"><option :value="d.id" x-text="d.name"></option></template></select></div>
+          <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" x-model="form.is_active"> Active</label></div>
+        </div>
+        <label class="label">Tasks <span class="muted">(day relative to the start date)</span></label>
+        <template x-for="(t, i) in form.tasks" :key="i">
+          <div class="tpl-row">
+            <input class="input" x-model="t.title" placeholder="Task">
+            <select class="input" x-model="t.responsible"><option value="hr">HR</option><option value="it">IT</option><option value="manager">Manager</option><option value="employee">Employee</option></select>
+            <input class="input" type="number" x-model.number="t.due_offset_days">
+            <button type="button" class="icon-btn" @click="form.tasks.splice(i, 1)">✕</button>
+          </div>
+        </template>
+        <button type="button" class="link-btn" @click="form.tasks.push({ title: '', responsible: 'hr', due_offset_days: 0 })">+ Add task</button>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function onboardingPage() {
+    return {
+      ...personPicker(),
+      tab: 'tasks', isHR: false, isManager: false, tasks: [], includeDone: false, checklists: [], kind: '', status: 'open',
+      summary: {}, templates: [], departments: [], loaded: {}, modal: null, detail: null, form: {}, busy: false, error: '',
+      async init() {
+        await window.session;
+        const s = Alpine.store('session');
+        this.isHR = s.has('hr'); this.isManager = s.has('manager');
+        const hash = location.hash.slice(1);
+        this.show(['tasks', 'checklists', 'templates'].includes(hash) ? hash : 'tasks');
+      },
+      show(tab) {
+        this.tab = tab;
+        history.replaceState(null, '', `#${tab}`);
+        if (tab === 'tasks') this.loadTasks();
+        if (tab === 'checklists') this.loadChecklists();
+        if (tab === 'templates') this.loadTemplates();
+      },
+      async loadTasks() { this.tasks = await api.get('/api/checklist-tasks/mine', { include_done: this.includeDone }); this.loaded.tasks = true; },
+      async loadChecklists() {
+        this.checklists = (await api.get('/api/checklists', { kind: this.kind, status: this.status, size: 100 })).items;
+        if (this.isHR) this.summary = await api.get('/api/checklists/summary');
+        this.loaded.checklists = true;
+      },
+      async loadTemplates() {
+        this.templates = await api.get('/api/checklist-templates');
+        if (!this.departments.length) this.departments = await api.get('/api/departments');
+      },
+      async openChecklist(c) { this.detail = await api.get(`/api/checklists/${c.id}`); this.modal = 'checklist'; },
+      async toggle(t, inDetail = false) {
+        try {
+          await api.post(`/api/checklist-tasks/${t.id}/${t.completed_at ? 'reopen' : 'complete'}`);
+          if (inDetail) { this.detail = await api.get(`/api/checklists/${this.detail.id}`); this.loadChecklists(); }
+          else this.loadTasks();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      openStart() { this.pick(null); this.form = { kind: 'onboarding' }; this.error = ''; this.modal = 'start'; },
+      async startChecklist() {
+        if (!this.picked) { this.error = 'Choose an employee.'; return; }
+        this.busy = true; this.error = '';
+        try {
+          await api.post('/api/checklists', { employee_id: this.picked.id, kind: this.form.kind });
+          Alpine.store('toast').show('Checklist started'); this.modal = null; this.loadChecklists();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+      async openTemplate(t) {
+        if (!this.departments.length) this.departments = await api.get('/api/departments');
+        this.form = t ? { id: t.id, name: t.name, kind: t.kind, department_id: t.department_id || '', is_active: t.is_active,
+                          tasks: t.tasks.map((x) => ({ title: x.title, responsible: x.responsible, due_offset_days: x.due_offset_days })) }
+                      : { name: '', kind: 'onboarding', department_id: '', is_active: true, tasks: [{ title: '', responsible: 'hr', due_offset_days: 0 }] };
+        this.error = ''; this.modal = 'template';
+      },
+      async saveTemplate() {
+        const body = { ...this.form, department_id: this.form.department_id ? Number(this.form.department_id) : null };
+        delete body.id;
+        this.busy = true; this.error = '';
+        try {
+          if (this.form.id) await api.request('PUT', `/api/checklist-templates/${this.form.id}`, body);
+          else await api.post('/api/checklist-templates', body);
+          Alpine.store('toast').show('Template saved'); this.modal = null; this.loadTemplates();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

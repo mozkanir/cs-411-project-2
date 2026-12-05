@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My interviews · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .iv-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 16px 22px; border-bottom: 1px solid var(--line); align-items: center; }
+    .iv-row:last-child { border-bottom: 0; }
+    .iv-row h4 { margin: 0; font-size: 14.5px; }
+    .iv-row .meta { font-size: 12.5px; color: var(--ink-3); }
+    .rating { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .stars { display: flex; gap: 4px; }
+    .stars button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 700; }
+    .stars button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  </style>
+</head>
+<body data-page="interviews" data-roles="employee,manager,hr,recruiter">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="interviewsPage()">
+    <header data-topbar></header>
+    <div class="page-head"><div><div class="eyebrow">Recruitment</div><h1>My interviews</h1></div></div>
+    <article class="card flush rise">
+      <template x-for="item in items" :key="item.interview.id">
+        <div class="iv-row">
+          <div>
+            <h4 x-text="`${item.interview.applicant_name} · ${item.interview.posting_title}`"></h4>
+            <div class="meta" x-text="`${fmt.dateTime(item.interview.scheduled_at)} · ${item.interview.duration_minutes} min${item.interview.location ? ' · ' + item.interview.location : ''}`"></div>
+          </div>
+          <div>
+            <span class="chip green" x-show="item.submitted">Scorecard sent</span>
+            <button class="btn sm" x-show="!item.submitted" @click="open(item)">Fill in scorecard</button>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="loaded && !items.length"><b>No interviews</b>When a recruiter adds you to an interview panel, it appears here.</div>
+    </article>
+
+    <div class="modal-backdrop fade-in" x-show="selected" x-cloak @keydown.escape.window="selected = null" @click.self="selected = null">
+      <form class="modal" @submit.prevent="submit" novalidate>
+        <h2>Scorecard</h2>
+        <p class="sub" x-text="selected && `${selected.interview.applicant_name} · ${selected.interview.posting_title}. Other interviewers do not see your answers.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-for="c in criteria" :key="c">
+          <div class="rating"><b x-text="c"></b>
+            <div class="stars"><template x-for="n in 5" :key="n">
+              <button type="button" :class="ratings[c] >= n && 'on'" @click="ratings[c] = n" x-text="n"></button>
+            </template></div>
+          </div>
+        </template>
+        <div class="field" style="margin-top:14px"><label>Recommendation</label>
+          <div class="seg-tabs">
+            <button type="button" :class="recommendation === 'hire' && 'on'" @click="recommendation = 'hire'">Hire</button>
+            <button type="button" :class="recommendation === 'no_hire' && 'on'" @click="recommendation = 'no_hire'">No hire</button>
+          </div></div>
+        <div class="field"><label>Comment <span class="muted">(optional)</span></label><textarea class="input" rows="3" x-model="comment"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="selected = null">Cancel</button><button class="btn" :disabled="busy">Send scorecard</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function interviewsPage() {
+    return {
+      items: [], criteria: [], loaded: false, selected: null, ratings: {}, recommendation: '', comment: '', busy: false, error: '',
+      async init() {
+        await window.session;
+        this.criteria = (await api.get('/api/recruitment/settings')).scorecard_criteria;
+        await this.load();
+      },
+      async load() { this.items = await api.get('/api/interviews/mine'); this.loaded = true; },
+      open(item) { this.selected = item; this.ratings = {}; this.recommendation = ''; this.comment = ''; this.error = ''; },
+      async submit() {
+        if (this.criteria.some((c) => !this.ratings[c])) { this.error = 'Rate every criterion.'; return; }
+        if (!this.recommendation) { this.error = 'Choose hire or no hire.'; return; }
+        this.busy = true; this.error = '';
+        try {
+          await api.post(`/api/interviews/${this.selected.interview.id}/scorecard`,
+            { ratings: this.ratings, recommendation: this.recommendation, comment: this.comment || null });
+          Alpine.store('toast').show('Scorecard sent');
+          this.selected = null;
+          await this.load();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

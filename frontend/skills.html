@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skills · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .skill { display: grid; grid-template-columns: 180px 1fr 110px; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+    .skill:last-child { border-bottom: 0; }
+    .meter { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+    .meter i { display: block; height: 100%; border-radius: 6px; background: var(--ink); }
+    .skill small { color: var(--ink-3); display: block; font-size: 12px; }
+  </style>
+</head>
+<body data-page="skills" data-roles="employee,manager,hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="skillsPage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Development</div><h1 x-text="person ? person.full_name : 'Skills'"></h1></div>
+      <div class="actions">
+        <select class="input" x-show="people.length > 1" x-model.number="personId" @change="select()">
+          <template x-for="p in people" :key="p.id"><option :value="p.id" x-text="p.label"></option></template>
+        </select>
+        <div class="picker" x-show="isHR" style="min-width:240px">
+          <input class="input" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" placeholder="Find an employee">
+          <div class="picker-menu" x-show="pickerOpen && pickerResults.length" @click.outside="pickerOpen = false">
+            <template x-for="r in pickerResults" :key="r.id">
+              <button type="button" @click="choose(r)"><span><b x-text="r.full_name"></b><small x-text="r.position_title"></small></span></button>
+            </template>
+          </div>
+        </div>
+        <button class="btn" x-show="canAssess" @click="openAssess()">Assess skills</button>
+      </div>
+    </div>
+
+    <article class="card rise">
+      <div class="card-head"><h3>Competency levels</h3><span class="muted" style="font-size:12.5px">1 Beginner · 3 Competent · 5 Expert</span></div>
+      <template x-for="l in levels" :key="l.competency_id">
+        <div class="skill">
+          <div><b x-text="l.competency_name"></b><small x-text="l.category"></small></div>
+          <div class="meter"><i :style="{ width: TALENT.bar(l.level) }"></i></div>
+          <div><b x-text="`${l.level} · ${l.level_name}`"></b><small x-text="l.assessed_by_name ? `by ${l.assessed_by_name}` : ''"></small></div>
+        </div>
+      </template>
+      <div class="empty" x-show="loaded && !levels.length">
+        <b>No assessed skills yet</b><span x-text="canAssess ? 'Use “Assess skills” to record this person\'s levels.' : 'Your manager records your competency levels.'"></span>
+      </div>
+    </article>
+
+    <article class="card rise" style="margin-top:14px" x-show="person">
+      <div class="card-head"><h3>Skill gaps and recommended trainings</h3>
+        <select class="input" style="width:auto" x-model.number="gapPosition" @change="loadGaps()">
+          <template x-for="p in positions" :key="p.id"><option :value="p.id" x-text="`${p.title} · ${p.department_name}`"></option></template>
+        </select></div>
+      <template x-if="gaps">
+        <div class="grid-2" style="gap:24px">
+          <div>
+            <div class="muted" style="font-size:12.5px; margin-bottom:6px" x-text="`${gaps.is_current_position ? 'Current position' : 'Target position'} · ${gaps.readiness}% ready`"></div>
+            <div class="meter" style="margin-bottom:12px"><i :style="{ width: gaps.readiness + '%', background: 'var(--green)' }"></i></div>
+            <template x-for="g in gaps.gaps" :key="g.competency_id">
+              <div style="display:flex; justify-content:space-between; font-size:13.5px; padding:5px 0"><b x-text="g.competency_name"></b><span class="chip orange" x-text="`${g.current} → ${g.required}`"></span></div></template>
+            <p class="muted" x-show="!gaps.gaps.length">No gaps for this position.</p>
+          </div>
+          <div>
+            <template x-for="r in gaps.recommendations" :key="r.program.id">
+              <div style="border:1px solid var(--line); border-radius:var(--r-md); padding:12px; margin-bottom:8px">
+                <b x-text="r.program.title"></b><div class="muted" style="font-size:12.5px" x-text="r.closes.join(' · ')"></div>
+                <button class="btn sm" style="margin-top:8px" x-show="isSelf" @click="enroll(r.program)">Enroll</button></div></template>
+            <p class="muted" x-show="!gaps.recommendations.length">No open training closes these gaps yet.</p>
+          </div>
+        </div>
+      </template>
+    </article>
+
+    <div class="modal-backdrop fade-in" x-show="modal" x-cloak @keydown.escape.window="modal = false" @click.self="modal = false">
+      <form class="modal" @submit.prevent="save" novalidate style="max-width:560px; max-height:90vh; overflow-y:auto">
+        <h2>Assess skills</h2>
+        <p class="sub" x-text="person && `${person.full_name}. Leave a skill empty to keep it unassessed.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-for="c in catalog" :key="c.id">
+          <div class="skill" style="grid-template-columns: 1fr 180px">
+            <div><b x-text="c.name"></b><small x-text="c.category"></small></div>
+            <select class="input" x-model.number="draft[c.id]">
+              <option value="0">—</option>
+              <template x-for="(label, value) in TALENT.levels" :key="value"><option :value="value" x-text="`${value} · ${label}`"></option></template>
+            </select>
+          </div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = false">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function skillsPage() {
+    return {
+      ...personPicker(), TALENT,
+      me: null, isHR: false, people: [], personId: null, person: null, levels: [], loaded: false,
+      catalog: [], draft: {}, modal: false, busy: false, error: '', reports: new Set(),
+      positions: [], gapPosition: null, gaps: null,
+      get isSelf() { return !!this.me && !!this.person && this.person.id === this.me.id; },
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr');
+        try { this.me = await api.get('/api/employees/me'); } catch { this.me = null; }
+        if (this.me) this.people.push({ id: this.me.id, full_name: this.me.full_name, label: 'Me' });
+        if (user.roles.includes('manager')) {
+          try {
+            const team = await api.get('/api/team');
+            team.members.forEach((m) => {
+              this.reports.add(m.employee.id);
+              this.people.push({ id: m.employee.id, full_name: m.employee.full_name, label: m.employee.full_name });
+            });
+          } catch { /* no direct reports */ }
+        }
+        const wanted = Number(new URLSearchParams(location.search).get('employee'));
+        this.personId = wanted || (this.people[0] && this.people[0].id);
+        if (this.personId) await this.select();
+      },
+      get canAssess() {
+        return !!this.person && (!this.me || this.person.id !== this.me.id) && (this.isHR || this.reports.has(this.person.id));
+      },
+      async select() {
+        const known = this.people.find((p) => p.id === this.personId);
+        this.person = known || this.person;
+        this.levels = await api.get(`/api/competencies/employees/${this.personId}`);
+        this.loaded = true;
+        if (!this.positions.length) this.positions = await api.get('/api/positions');
+        const wantedPosition = Number(new URLSearchParams(location.search).get('position'));
+        this.gapPosition = wantedPosition || null;
+        await this.loadGaps();
+        history.replaceState(null, '', `?employee=${this.personId}${this.gapPosition ? '&position=' + this.gapPosition : ''}`);
+      },
+      async loadGaps() {
+        this.gaps = await api.get('/api/learning/gaps', { employee_id: this.personId, position_id: this.gapPosition || undefined });
+        this.gapPosition = this.gaps.position_id;
+      },
+      async enroll(program) {
+        try { await api.post(`/api/trainings/${program.id}/enroll`, {}); Alpine.store('toast').show('Request sent to your manager'); await this.loadGaps(); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+      async choose(r) {
+        this.pick(null);
+        if (!this.people.some((p) => p.id === r.id)) this.people.push({ id: r.id, full_name: r.full_name, label: r.full_name });
+        this.personId = r.id;
+        await this.select();
+      },
+      async openAssess() {
+        if (!this.catalog.length) this.catalog = await api.get('/api/competencies');
+        this.draft = Object.fromEntries(this.catalog.map((c) => [c.id, (this.levels.find((l) => l.competency_id === c.id) || {}).level || 0]));
+        this.error = ''; this.modal = true;
+      },
+      async save() {
+        const items = Object.entries(this.draft).filter(([, v]) => v > 0).map(([id, v]) => ({ competency_id: Number(id), level: Number(v) }));
+        this.busy = true; this.error = '';
+        try {
+          this.levels = await api.request('PUT', `/api/competencies/employees/${this.personId}`, { items });
+          Alpine.store('toast').show('Skills saved');
+          this.modal = false;
+          await this.loadGaps();
+        } catch (err) { this.error = err.message; } finally { this.busy = false; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

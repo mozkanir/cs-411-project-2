@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Performance · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .progress { height: 8px; border-radius: 5px; background: var(--line); overflow: hidden; }
+    .progress i { display: block; height: 100%; background: var(--ink); border-radius: 5px; }
+    .goal { border-bottom: 1px solid var(--line); padding: 14px 0; }
+    .goal:last-child { border-bottom: 0; }
+    .goal header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 8px; }
+    .goal header b { font-size: 14.5px; }
+    .kr { display: grid; grid-template-columns: 1fr 140px 90px; gap: 10px; align-items: center; font-size: 13px; margin-top: 6px; }
+    .mini-input { width: 80px; padding: 5px 8px; }
+    .rate { display: flex; gap: 4px; }
+    .rate button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 700; }
+    .rate button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .quote { background: var(--bg); border-radius: var(--r-sm); padding: 10px 12px; font-size: 13px; margin-bottom: 6px; }
+    .note { padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .note:last-child { border-bottom: 0; }
+    .note small { color: var(--ink-3); }
+    .kr-row { display: grid; grid-template-columns: 1fr 90px 34px; gap: 8px; margin-bottom: 8px; }
+  </style>
+</head>
+<body data-page="performance" data-roles="employee,manager,hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="performancePage()">
+    <header data-topbar></header>
+    <div class="page-head">
+      <div><div class="eyebrow">Development</div><h1>Performance</h1></div>
+      <div class="actions">
+        <select class="input" x-model.number="cycleId" @change="reload()" x-show="cycles.length">
+          <template x-for="c in cycles" :key="c.id"><option :value="c.id" x-text="`${c.name}${c.status === 'closed' ? ' (closed)' : ''}`"></option></template>
+        </select>
+        <div class="seg-tabs">
+          <button :class="tab === 'mine' && 'on'" @click="show('mine')" x-show="hasRecord">My review</button>
+          <button :class="tab === 'team' && 'on'" @click="show('team')" x-show="isManager">Team</button>
+          <button :class="tab === 'feedback' && 'on'" @click="show('feedback')">360° requests <span x-show="tasks.length" x-text="`(${tasks.length})`"></span></button>
+          <button :class="tab === 'notes' && 'on'" @click="show('notes')">Feedback</button>
+          <button :class="tab === 'cycles' && 'on'" @click="show('cycles')" x-show="isHR">Cycles</button>
+        </div>
+      </div>
+    </div>
+    <div class="card empty" x-show="loaded && !cycles.length && tab !== 'cycles' && tab !== 'notes'">
+      <b>No review cycle yet</b><span x-text="isHR ? 'Open the first cycle in the Cycles tab.' : 'HR opens review cycles.'"></span></div>
+
+    <!-- My review -->
+    <section class="bento" x-show="tab === 'mine' && review">
+      <template x-if="review">
+        <article class="card span-8 rise">
+          <div class="card-head"><h3 x-text="`My goals · ${review.goal_progress ?? 0}% weighted progress`"></h3>
+            <button class="link-btn" x-show="cycleOpen" @click="openGoal(null)">+ Add goal</button></div>
+          <template x-for="g in goals" :key="g.id">
+            <div class="goal">
+              <header><b x-text="g.title"></b><span class="muted" style="font-size:12.5px" x-text="`${g.kind.toUpperCase()} · weight ${g.weight} · ${g.progress}%`"></span></header>
+              <div class="progress"><i :style="{ width: g.progress + '%' }"></i></div>
+              <template x-if="g.kind === 'kpi'">
+                <div class="kr"><span class="muted" x-text="`Target ${g.target_value}${g.unit ? ' ' + g.unit : ''}`"></span>
+                  <input class="input mini-input" type="number" min="0" :value="g.current_value" :disabled="!g.can_edit"
+                         @change="saveKpi(g, $event.target.value)"><span class="muted">current</span></div>
+              </template>
+              <template x-for="kr in g.key_results" :key="kr.id">
+                <div class="kr"><span x-text="kr.title"></span>
+                  <div class="progress"><i :style="{ width: kr.progress + '%' }"></i></div>
+                  <span><input class="input mini-input" type="number" min="0" :value="kr.current" :disabled="!g.can_edit"
+                               @change="saveKr(kr, $event.target.value)"> <span class="muted" x-text="`/ ${kr.target}`"></span></span></div>
+              </template>
+              <div style="margin-top:8px" x-show="g.can_edit"><button class="link-btn" @click="deleteGoal(g)">Delete</button></div>
+            </div>
+          </template>
+          <div class="empty" style="padding:24px" x-show="!goals.length">No goals yet. Add two to five goals for this cycle.</div>
+        </article>
+      </template>
+      <template x-if="review">
+        <article class="card span-4 rise">
+          <div class="card-head"><h3>Appraisal</h3><span class="chip" :class="review.status === 'completed' ? 'green' : 'orange'" x-text="statusLabel(review.status)"></span></div>
+          <template x-if="review.can_self_assess">
+            <form @submit.prevent="submitSelf">
+              <label class="label">How did this cycle go? (1–5)</label>
+              <div class="rate" style="margin:8px 0 12px"><template x-for="n in 5" :key="n"><button type="button" :class="form.rating >= n && 'on'" @click="form.rating = n" x-text="n"></button></template></div>
+              <textarea class="input" rows="4" x-model="form.comment" placeholder="Your achievements and what you want to learn"></textarea>
+              <button class="btn block" style="margin-top:10px" :disabled="busy">Submit self-appraisal</button>
+            </form>
+          </template>
+          <div x-show="review.self_submitted_at" style="font-size:13.5px; margin-bottom:12px">
+            <b x-text="`Self-appraisal: ${review.self_rating}/5`"></b><div class="muted" x-text="review.self_comment"></div></div>
+          <div x-show="review.manager_rating" style="font-size:13.5px">
+            <b x-text="`${review.manager_name}: ${review.manager_rating}/5`"></b><div class="muted" x-text="review.manager_comment"></div></div>
+          <p class="muted" style="font-size:12.5px" x-show="review.status === 'manager_assessment'">Waiting for your manager's assessment.</p>
+        </article>
+      </template>
+      <template x-if="review">
+        <article class="card span-12 rise">
+          <div class="card-head"><h3>360° feedback</h3><button class="link-btn" x-show="review.can_request_feedback" @click="openRequest()">+ Ask colleagues</button></div>
+          <template x-if="results">
+            <div>
+              <p class="muted" style="font-size:13px" x-text="`Asked: ${results.reviewers_asked.join(', ') || 'nobody yet'} · ${results.answered} answered`"></p>
+              <template x-if="!results.visible">
+                <p style="font-size:13.5px" x-text="`Results appear when at least ${results.threshold} colleagues have answered, so nobody's answer can be recognised.`"></p>
+              </template>
+              <template x-if="results.visible">
+                <div class="grid-2" style="gap:18px">
+                  <div><div class="stat num" x-text="results.average_rating"></div><small class="muted">average rating out of 5</small>
+                    <template x-for="g in results.groups" :key="g.relationship"><div class="muted" style="font-size:12.5px" x-text="`${g.relationship}: ${g.average_rating} (${g.answers})`"></div></template></div>
+                  <div><b style="font-size:13px">Strengths</b><template x-for="(s, i) in results.strengths" :key="i"><div class="quote" x-text="s"></div></template>
+                    <b style="font-size:13px">To improve</b><template x-for="(s, i) in results.improvements" :key="i"><div class="quote" x-text="s"></div></template></div>
+                </div>
+              </template>
+            </div>
+          </template>
+        </article>
+      </template>
+    </section>
+
+    <!-- Team -->
+    <article class="card flush rise" x-show="tab === 'team'">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Employee</th><th>Status</th><th>Goal progress</th><th>Self</th><th>Final</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="r in team" :key="r.id">
+          <tr><td><b x-text="r.employee_name"></b><div class="muted" style="font-size:12.5px" x-text="r.position_title"></div></td>
+            <td><span class="chip" :class="r.status === 'completed' ? 'green' : 'orange'" x-text="statusLabel(r.status)"></span></td>
+            <td class="num" x-text="r.goal_progress === null ? '—' : r.goal_progress + '%'"></td>
+            <td class="num" x-text="r.self_rating ?? '—'"></td><td class="num" x-text="r.manager_rating ?? '—'"></td>
+            <td class="right"><button class="btn sm" :class="!r.can_manager_assess && 'light'" @click="openTeamReview(r)" x-text="r.can_manager_assess ? 'Assess' : 'View'"></button></td></tr>
+        </template></tbody>
+      </table></div>
+      <div class="empty" x-show="!team.length"><b>No direct reports in this cycle</b></div>
+    </article>
+
+    <!-- 360 requests to answer -->
+    <article class="card flush rise" x-show="tab === 'feedback'">
+      <template x-for="t in tasks" :key="t.id">
+        <div class="toolbar" style="justify-content:space-between">
+          <div><b x-text="t.reviewee_name"></b> <span class="muted" style="font-size:13px" x-text="`· ${t.cycle_name} · as their ${t.relationship.replace('_', ' ')}`"></span></div>
+          <div style="display:flex; gap:6px"><button class="btn light sm" @click="decline(t)">Decline</button><button class="btn sm" @click="openAnswer(t)">Give feedback</button></div>
+        </div>
+      </template>
+      <div class="empty" x-show="!tasks.length"><b>No open requests</b>When a colleague asks for your 360° feedback, it appears here.</div>
+    </article>
+
+    <!-- Continuous feedback -->
+    <section class="bento" x-show="tab === 'notes'">
+      <article class="card span-7 rise">
+        <div class="card-head"><h3>Feedback I received</h3><button class="link-btn" @click="openNote()">+ Give feedback</button></div>
+        <template x-for="n in notes" :key="n.id">
+          <div class="note"><span class="chip" :class="n.kind === 'recognition' ? 'green' : 'blue'" x-text="n.kind"></span>
+            <div style="margin:6px 0" x-text="n.text"></div><small x-text="`${n.from_name} · ${fmt.ago(n.created_at)}`"></small></div>
+        </template>
+        <div class="empty" style="padding:24px" x-show="!notes.length">No feedback yet.</div>
+      </article>
+      <article class="card span-5 rise">
+        <div class="card-head"><h3>Feedback I gave</h3></div>
+        <template x-for="n in given" :key="n.id">
+          <div class="note"><b x-text="n.to_name"></b> <span class="chip" x-text="n.kind"></span><div class="muted" style="font-size:13px" x-text="n.text"></div></div>
+        </template>
+        <div class="empty" style="padding:24px" x-show="!given.length">Recognise a colleague's good work.</div>
+      </article>
+    </section>
+
+    <!-- Cycles (HR) -->
+    <article class="card flush rise" x-show="tab === 'cycles'">
+      <div class="toolbar"><button class="btn sm" @click="openCycle()">Open a review cycle</button></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Cycle</th><th>Period</th><th>Completed reviews</th><th>Status</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="c in cycles" :key="c.id">
+          <tr><td><b x-text="c.name"></b></td><td class="muted" x-text="hr.dateRange(c.start_date, c.end_date)"></td>
+            <td class="num" x-text="`${c.completed} / ${c.reviews}`"></td>
+            <td><span class="chip" :class="c.status === 'open' ? 'green' : ''" x-text="c.status"></span></td>
+            <td class="right"><button class="btn danger sm" x-show="c.status === 'open'" @click="closeCycle(c)">Close</button></td></tr>
+        </template></tbody>
+      </table></div>
+    </article>
+
+    <!-- Goal -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'goal'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveGoal" novalidate>
+        <h2>New goal</h2>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Goal</label><input class="input" x-model="form.title" placeholder="Make the payments API faster"></div>
+        <div class="grid-2">
+          <div class="field"><label>Type</label><select class="input" x-model="form.kind"><option value="okr">OKR (key results)</option><option value="kpi">KPI (one target)</option></select></div>
+          <div class="field"><label>Weight</label><input class="input" type="number" min="1" max="100" x-model.number="form.weight"></div>
+        </div>
+        <template x-if="form.kind === 'kpi'">
+          <div class="grid-2"><div class="field"><label>Target</label><input class="input" type="number" min="0" x-model.number="form.target_value"></div>
+            <div class="field"><label>Unit</label><input class="input" x-model="form.unit" placeholder="tickets"></div></div>
+        </template>
+        <template x-if="form.kind === 'okr'">
+          <div><label class="label">Key results (title and target number)</label>
+            <template x-for="(kr, i) in form.key_results" :key="i">
+              <div class="kr-row"><input class="input" x-model="kr.title" placeholder="p95 latency under 200 ms"><input class="input" type="number" min="0" x-model.number="kr.target"><button type="button" class="icon-btn" @click="form.key_results.splice(i, 1)">✕</button></div>
+            </template>
+            <button type="button" class="link-btn" @click="form.key_results.push({ title: '', target: 1 })">+ Key result</button></div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Add goal</button></div>
+      </form>
+    </div>
+
+    <!-- Ask for 360 / give note: colleague picker -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'request' || modal === 'note'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="modal === 'request' ? sendRequest() : sendNote()" novalidate>
+        <h2 x-text="modal === 'request' ? 'Ask for 360° feedback' : 'Give feedback'"></h2>
+        <p class="sub" x-text="modal === 'request' ? 'Ask at least three colleagues: results are shown only from three answers, without names.' : 'Recognition or a development note; the colleague and their manager can read it.'"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field picker"><label x-text="modal === 'request' ? 'Colleagues' : 'Colleague'"></label>
+          <input class="input" x-model="colleagueQuery" @input.debounce.250ms="findColleagues()" placeholder="Search by name">
+          <div class="picker-menu" x-show="colleagues.length">
+            <template x-for="c in colleagues" :key="c.employee_id"><button type="button" @click="addColleague(c)"><span><b x-text="c.full_name"></b><small x-text="`${c.position_title} · ${c.department_name}`"></small></span></button></template>
+          </div>
+          <div class="chips" style="margin-top:8px"><template x-for="c in chosen" :key="c.employee_id">
+            <span class="chip blue" style="cursor:pointer" @click="chosen = chosen.filter((x) => x !== c)" x-text="`${c.full_name} ✕`"></span></template></div>
+        </div>
+        <template x-if="modal === 'note'">
+          <div><div class="field"><label>Type</label><select class="input" x-model="form.kind"><option value="recognition">Recognition</option><option value="development">Development note</option></select></div>
+            <div class="field"><label>Message</label><textarea class="input" rows="3" x-model="form.text"></textarea></div></div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Send</button></div>
+      </form>
+    </div>
+
+    <!-- Answer 360 -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'answer'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="sendAnswer" novalidate>
+        <h2 x-text="selected && `Feedback for ${selected.reviewee_name}`"></h2>
+        <p class="sub">Anonymous: your name is never shown next to your answer.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <label class="label">Overall (1–5)</label>
+        <div class="rate" style="margin:8px 0 12px"><template x-for="n in 5" :key="n"><button type="button" :class="form.rating >= n && 'on'" @click="form.rating = n" x-text="n"></button></template></div>
+        <div class="field"><label>Strengths</label><textarea class="input" rows="3" x-model="form.strengths"></textarea></div>
+        <div class="field"><label>What could be better</label><textarea class="input" rows="3" x-model="form.improvements"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Send</button></div>
+      </form>
+    </div>
+
+    <!-- Team member review -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'team'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="submitManager" novalidate style="max-width:640px; max-height:90vh; overflow-y:auto">
+        <template x-if="selected">
+          <div>
+            <h2 x-text="selected.employee_name"></h2>
+            <p class="sub" x-text="`${selected.cycle_name} · goal progress ${selected.goal_progress ?? 0}%`"></p>
+            <div class="form-error" x-show="error" x-text="error"></div>
+            <template x-for="g in teamGoals" :key="g.id">
+              <div style="display:grid; grid-template-columns:1fr 120px 40px; gap:10px; align-items:center; font-size:13px; margin-bottom:6px">
+                <span x-text="g.title"></span><div class="progress"><i :style="{ width: g.progress + '%' }"></i></div><span class="num" x-text="g.progress + '%'"></span></div>
+            </template>
+            <div class="quote" x-show="selected.self_submitted_at"><b x-text="`Self-appraisal ${selected.self_rating}/5`"></b><div x-text="selected.self_comment"></div></div>
+            <div class="quote" x-show="teamResults && teamResults.visible" x-text="teamResults && `360°: ${teamResults.average_rating}/5 from ${teamResults.answered} colleagues`"></div>
+            <template x-if="selected.can_manager_assess">
+              <div><label class="label">Final rating (1–5)</label>
+                <div class="rate" style="margin:8px 0 12px"><template x-for="n in 5" :key="n"><button type="button" :class="form.rating >= n && 'on'" @click="form.rating = n" x-text="n"></button></template></div>
+                <textarea class="input" rows="4" x-model="form.comment" placeholder="Summary for the employee"></textarea></div>
+            </template>
+            <div class="quote" x-show="selected.manager_rating" x-text="`Final: ${selected.manager_rating}/5 · ${selected.manager_comment || ''}`"></div>
+            <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Close</button>
+              <button class="btn" x-show="selected.can_manager_assess" :disabled="busy">Complete review</button></div>
+          </div>
+        </template>
+      </form>
+    </div>
+
+    <!-- New cycle -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'cycle'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveCycle" novalidate>
+        <h2>Open a review cycle</h2>
+        <p class="sub">A review is created for every active employee.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="2027 H1"></div>
+        <div class="grid-2"><div class="field"><label>Start</label><input class="input" type="date" x-model="form.start_date"></div>
+          <div class="field"><label>End</label><input class="input" type="date" x-model="form.end_date"></div></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Open cycle</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/talent.js"></script>
+<script>
+  function performancePage() {
+    return {
+      hr, tab: 'mine', isHR: false, isManager: false, hasRecord: false, loaded: false,
+      cycles: [], cycleId: null, review: null, goals: [], results: null, team: [], tasks: [], notes: [], given: [],
+      teamGoals: [], teamResults: null, selected: null, modal: null, form: {}, busy: false, error: '',
+      colleagueQuery: '', colleagues: [], chosen: [],
+      get cycleOpen() { const c = this.cycles.find((x) => x.id === this.cycleId); return c && c.status === 'open'; },
+      statusLabel(s) { return { self_assessment: 'Self-appraisal due', manager_assessment: 'Manager review due', completed: 'Completed' }[s] || s; },
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr'); this.isManager = user.roles.includes('manager');
+        this.hasRecord = user.roles.includes('employee');
+        this.cycles = await api.get('/api/review-cycles');
+        this.cycleId = (this.cycles.find((c) => c.status === 'open') || this.cycles[0] || {}).id || null;
+        this.tasks = await api.get('/api/feedback-requests/mine');
+        this.loaded = true;
+        const hash = location.hash.slice(1);
+        this.show(['mine', 'team', 'feedback', 'notes', 'cycles'].includes(hash) ? hash : (this.hasRecord ? 'mine' : 'notes'));
+      },
+      show(tab) { this.tab = tab; history.replaceState(null, '', `#${tab}`); this.reload(); },
+      async reload() {
+        if (this.tab === 'mine' && this.cycleId) {
+          this.review = (await api.get('/api/reviews', { cycle_id: this.cycleId }))[0] || null;
+          this.goals = await api.get('/api/goals', { cycle_id: this.cycleId });
+          this.results = this.review ? await api.get(`/api/reviews/${this.review.id}/feedback`) : null;
+          this.form = { rating: 0, comment: '' };
+        }
+        if (this.tab === 'team' && this.cycleId) this.team = await api.get('/api/reviews', { cycle_id: this.cycleId, scope: 'team' });
+        if (this.tab === 'feedback') this.tasks = await api.get('/api/feedback-requests/mine');
+        if (this.tab === 'notes') { this.notes = await api.get('/api/feedback-notes'); this.given = await api.get('/api/feedback-notes', { given: true }); }
+        if (this.tab === 'cycles') this.cycles = await api.get('/api/review-cycles');
+      },
+      async run(action, success, after) {
+        this.busy = true; this.error = '';
+        try { await action(); Alpine.store('toast').show(success); this.modal = null; if (after) await after(); else await this.reload(); }
+        catch (err) { if (this.modal) this.error = err.message; else Alpine.store('toast').error(err); }
+        finally { this.busy = false; }
+      },
+      openGoal() { this.form = { title: '', kind: 'okr', weight: 1, target_value: null, unit: '', key_results: [{ title: '', target: 1 }] }; this.error = ''; this.modal = 'goal'; },
+      saveGoal() {
+        const f = this.form;
+        const body = { cycle_id: this.cycleId, title: f.title, kind: f.kind, weight: f.weight,
+                       target_value: f.kind === 'kpi' ? f.target_value : null, unit: f.unit || null,
+                       key_results: f.kind === 'okr' ? f.key_results.filter((k) => k.title) : [] };
+        return this.run(() => api.post('/api/goals', body), 'Goal added');
+      },
+      saveKpi(g, value) { return this.run(() => api.patch(`/api/goals/${g.id}`, { current_value: Number(value) }), 'Progress saved'); },
+      saveKr(kr, value) { return this.run(() => api.patch(`/api/key-results/${kr.id}`, { current: Number(value) }), 'Progress saved'); },
+      deleteGoal(g) { if (confirm(`Delete "${g.title}"?`)) return this.run(() => api.delete(`/api/goals/${g.id}`), 'Goal deleted'); },
+      submitSelf() {
+        if (!this.form.rating) { Alpine.store('toast').error('Choose a rating from 1 to 5.'); return; }
+        return this.run(() => api.post(`/api/reviews/${this.review.id}/self`, { rating: this.form.rating, comment: this.form.comment || null }), 'Self-appraisal submitted');
+      },
+      async openTeamReview(r) {
+        this.selected = r; this.form = { rating: 0, comment: '' }; this.error = '';
+        [this.teamGoals, this.teamResults] = await Promise.all([
+          api.get('/api/goals', { cycle_id: this.cycleId, employee_id: r.employee_id }), api.get(`/api/reviews/${r.id}/feedback`)]);
+        this.modal = 'team';
+      },
+      submitManager() {
+        if (!this.form.rating) { this.error = 'Choose a rating from 1 to 5.'; return; }
+        return this.run(() => api.post(`/api/reviews/${this.selected.id}/manager`, { rating: this.form.rating, comment: this.form.comment || null }), 'Review completed');
+      },
+      async findColleagues() {
+        const q = this.colleagueQuery.trim();
+        this.colleagues = q ? (await api.get('/api/performance/colleagues', { q })).filter((c) => !this.chosen.some((x) => x.employee_id === c.employee_id)) : [];
+      },
+      addColleague(c) {
+        this.chosen = this.modal === 'note' ? [c] : [...this.chosen, c];
+        this.colleagueQuery = ''; this.colleagues = [];
+      },
+      openRequest() { this.chosen = []; this.colleagueQuery = ''; this.colleagues = []; this.error = ''; this.modal = 'request'; },
+      sendRequest() {
+        if (!this.chosen.length) { this.error = 'Choose at least one colleague.'; return; }
+        return this.run(() => api.post(`/api/reviews/${this.review.id}/feedback-requests`, { reviewer_ids: this.chosen.map((c) => c.employee_id) }), 'Requests sent');
+      },
+      openNote() { this.chosen = []; this.colleagueQuery = ''; this.colleagues = []; this.form = { kind: 'recognition', text: '' }; this.error = ''; this.modal = 'note'; },
+      sendNote() {
+        if (!this.chosen.length) { this.error = 'Choose a colleague.'; return; }
+        return this.run(() => api.post('/api/feedback-notes', { employee_id: this.chosen[0].employee_id, kind: this.form.kind, text: this.form.text }), 'Feedback sent');
+      },
+      openAnswer(t) { this.selected = t; this.form = { rating: 0, strengths: '', improvements: '' }; this.error = ''; this.modal = 'answer'; },
+      sendAnswer() {
+        if (!this.form.rating) { this.error = 'Choose a rating from 1 to 5.'; return; }
+        return this.run(() => api.post(`/api/feedback-requests/${this.selected.id}/answer`,
+          { rating: this.form.rating, strengths: this.form.strengths || null, improvements: this.form.improvements || null }), 'Feedback sent');
+      },
+      decline(t) { return this.run(() => api.post(`/api/feedback-requests/${t.id}/decline`), 'Request declined'); },
+      openCycle() { this.form = { name: '', start_date: '', end_date: '' }; this.error = ''; this.modal = 'cycle'; },
+      saveCycle() {
+        return this.run(() => api.post('/api/review-cycles', this.form), 'Review cycle opened', async () => {
+          this.cycles = await api.get('/api/review-cycles'); this.cycleId = this.cycles[0].id;
+        });
+      },
+      closeCycle(c) { if (confirm(`Close "${c.name}"? Goals and reviews are then locked.`)) return this.run(() => api.post(`/api/review-cycles/${c.id}/close`), 'Cycle closed'); },
+    };
+  }
+</script>
+</body>
+</html>
