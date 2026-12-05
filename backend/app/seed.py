@@ -33,6 +33,7 @@ from app.core_hr.organization.models import Department, Position
 from app.core_hr.payroll import service as payroll_service
 from app.core_hr.payroll.models import ComponentKind, SalaryComponent
 from app.core_hr.requests.models import HRRequest, RequestCategory, RequestStatus
+from app import seed_talent
 from app.database import Database, create_db_engine
 from app.platform.events import bus
 from app.platform.notifications import handlers as notification_handlers
@@ -92,6 +93,7 @@ class SeedResult:
     leave_requests: int = 0
     payroll_run: str | None = None
     accounts: dict[str, str] = field(default_factory=dict)
+    talent: dict = field(default_factory=dict)
 
 
 def _months_back(today: date, months: int) -> tuple[int, int]:
@@ -343,6 +345,10 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
         db.add(HRRequest(employee_id=employee.id, category=category, subject=subject, status=RequestStatus.OPEN))
     db.commit()
 
+    # ----- Module 2: competencies and recruitment (app/seed_talent.py) -----
+    result.talent = seed_talent.populate(db, rng, settings, password_hash,
+                                         {role: email for role, (email, _) in DEMO_ACCOUNTS.items()})
+
     # ----- An approved payroll run for the month before last -----
     if payroll and settings is not None:
         actor = db.scalar(select(User).where(User.email == DEMO_ACCOUNTS["payroll"][0]))
@@ -389,10 +395,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  {result.employees} employees ({result.active} active) in {result.departments} departments")
     print(f"  {result.attendance_days} attendance days, {result.leave_requests} leave requests")
     print(f"  approved payroll run: {result.payroll_run}")
+    print(f"  {result.talent['competencies']} competencies, {result.talent['assessed_levels']} assessed levels, "
+          f"{result.talent['applications']} job applications")
+    print(f"  {result.talent['reviews']} completed reviews last cycle, {result.talent['checklists']} onboarding/offboarding checklists")
+    print(f"  {result.talent['trainings']} trainings ({result.talent['enrollments']} enrollments), "
+          f"{result.talent['career_paths']} career paths, {result.talent['potential_ratings']} potential ratings")
     print(f"Demo accounts (password '{DEMO_PASSWORD}'):")
     for role, email in result.accounts.items():
         print(f"  {role:<10} {email}")
     print(f"  {'admin':<10} {settings.security.bootstrap_admin_email} (bootstrap administrator)")
+    print(f"  {'candidate':<10} {result.talent['candidate']} (external job applicant)")
     return 0
 
 
