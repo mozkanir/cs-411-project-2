@@ -14,6 +14,9 @@ PUBLIC_ENDPOINTS = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/logout"),
+    # The careers page: published external postings only (NFR-SEC-05).
+    ("GET", "/api/careers/postings"),
+    ("GET", "/api/careers/postings/{posting_id}"),
 }
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
