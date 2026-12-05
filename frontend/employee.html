@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Employee · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .hero { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .hero .avatar { width: 64px; height: 64px; font-size: 20px; }
+    .hero h1 { margin: 0; }
+    .hero .grow { flex: 1; min-width: 220px; }
+    .hero .line { color: #9aa0ab; margin-top: 4px; }
+    .hero .line a { color: #fff; }
+    .kv { display: grid; grid-template-columns: 130px 1fr; gap: 10px 14px; font-size: 13.5px; margin: 0; }
+    .kv dt { color: var(--ink-3); }
+    .kv dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+    .kv dd a { color: inherit; }
+    .masked { font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+    .note { font-size: 12px; color: var(--ink-3); margin-top: 14px; }
+    .timeline { list-style: none; margin: 0; padding: 0; }
+    .timeline li { position: relative; padding: 0 0 22px 26px; }
+    .timeline li::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: -6px; width: 1.5px; background: var(--line-2); }
+    .timeline li:last-child::before { display: none; }
+    .timeline li::after { content: ""; position: absolute; left: 0; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink-3); }
+    .timeline li.now::after { background: var(--lime); box-shadow: inset 0 0 0 2px var(--ink); }
+    .timeline b { display: block; font-weight: 700; }
+    .timeline small { color: var(--ink-3); }
+    .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .denied { max-width: 460px; margin: 60px auto; }
+  </style>
+</head>
+<body data-page="employees">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="employeePage()">
+    <header data-topbar></header>
+
+    <article class="card denied rise" x-show="failed" x-cloak>
+      <div class="empty"><b x-text="failed"></b><a href="/">Back to home</a></div>
+    </article>
+
+    <template x-if="e">
+      <div>
+        <div class="page-head">
+          <div><div class="eyebrow"><a href="/employees.html" style="color:inherit" x-show="canList">People</a><span x-show="!canList">My profile</span></div></div>
+        </div>
+
+        <!-- Header -->
+        <article class="card dark rise" style="margin-bottom:14px">
+          <div class="hero">
+            <span class="avatar" :style="{ background: fmt.tint(e.full_name) }" x-text="fmt.initials(e.full_name)"></span>
+            <div class="grow">
+              <h1 x-text="e.full_name"></h1>
+              <div class="line">
+                <span x-text="`${e.position_title} · ${e.department_name}`"></span>
+                <template x-if="e.manager_id"><span> · reports to <a :href="`/employee.html?id=${e.manager_id}`" x-text="e.manager_name"></a></span></template>
+              </div>
+              <div class="chips" style="margin-top:10px">
+                <span class="chip dark" style="background:#ffffff1a" x-text="e.employee_no"></span>
+                <span class="chip" :class="e.status === 'active' ? 'green' : 'red'" x-text="LABELS.status[e.status]"></span>
+                <span class="chip" style="background:#ffffff1a;color:#fff" x-show="e.direct_reports" x-text="`${e.direct_reports} direct reports`"></span>
+              </div>
+            </div>
+            <div class="actions" x-show="isHR && e.status === 'active'">
+              <button class="btn lime" @click="openEdit()">Edit profile</button>
+              <button class="btn light" @click="openTerminate()">End employment</button>
+            </div>
+            <div class="actions" x-show="isSelf && !isHR && e.status === 'active'">
+              <button class="btn lime" @click="openSelfEdit()">Edit my details</button>
+            </div>
+          </div>
+        </article>
+
+        <div style="margin-bottom:14px">
+          <div class="seg-tabs">
+            <button :class="tab === 'overview' && 'on'" @click="show('overview')">Overview</button>
+            <button :class="tab === 'history' && 'on'" @click="show('history')">Job history</button>
+            <button :class="tab === 'contracts' && 'on'" @click="show('contracts')" x-show="canSeeContracts">Contracts</button>
+            <button :class="tab === 'qualifications' && 'on'" @click="show('qualifications')">Qualifications</button>
+            <button :class="tab === 'documents' && 'on'" @click="show('documents')" x-show="canSeeDocuments">Documents</button>
+          </div>
+        </div>
+
+        <!-- Overview -->
+        <section class="bento" x-show="tab === 'overview'">
+          <article class="card span-6 rise">
+            <div class="card-head"><h3>Personal</h3></div>
+            <dl class="kv">
+              <dt>Work email</dt><dd x-text="e.email"></dd>
+              <dt>Phone</dt><dd x-text="e.phone || '—'"></dd>
+              <dt>Address</dt><dd x-text="e.address || '—'"></dd>
+              <dt>Birth date</dt><dd x-text="fmt.date(e.birth_date)"></dd>
+            </dl>
+          </article>
+          <article class="card span-6 rise">
+            <div class="card-head"><h3>Employment</h3></div>
+            <dl class="kv">
+              <dt>Department</dt><dd x-text="e.department_name"></dd>
+              <dt>Position</dt><dd x-text="e.position_title"></dd>
+              <dt>Manager</dt><dd><a x-show="e.manager_id" :href="`/employee.html?id=${e.manager_id}`" x-text="e.manager_name"></a><span x-show="!e.manager_id">—</span></dd>
+              <dt>Hire date</dt><dd x-text="fmt.date(e.hire_date)"></dd>
+              <dt>Work arrangement</dt>
+              <dd>
+                <span x-show="!isHR || e.status !== 'active'" x-text="LABELS.arrangement[arrangement] || '—'"></span>
+                <select class="input" style="padding:4px 8px;width:auto" x-show="isHR && e.status === 'active'" :value="arrangement" @change="setArrangement($event.target.value)">
+                  <template x-for="(label, key) in LABELS.arrangement" :key="key"><option :value="key" x-text="label" :selected="key === arrangement"></option></template>
+                </select>
+              </dd>
+              <template x-if="e.termination_date"><dt>Left on</dt></template>
+              <template x-if="e.termination_date"><dd x-text="`${fmt.date(e.termination_date)} — ${e.termination_reason}`"></dd></template>
+            </dl>
+          </article>
+          <article class="card span-6 rise">
+            <div class="card-head"><h3>Identity &amp; bank</h3>
+              <button class="link-btn" x-show="canSeeSensitive && !sensitive" @click="reveal()">Show full values</button>
+              <button class="link-btn" x-show="sensitive" @click="sensitive = null">Hide</button>
+            </div>
+            <dl class="kv">
+              <dt>National ID</dt><dd class="masked" x-text="(sensitive ? sensitive.national_id : e.national_id_masked) || '—'"></dd>
+              <dt>IBAN</dt><dd class="masked" x-text="(sensitive ? sensitive.iban : e.iban_masked) || '—'"></dd>
+            </dl>
+            <div class="note" x-show="canSeeSensitive">Values are encrypted and masked. Showing the full values is recorded in the audit log.</div>
+          </article>
+        </section>
+
+        <!-- Job history -->
+        <article class="card rise" x-show="tab === 'history'">
+          <div class="card-head"><h3>Job history</h3></div>
+          <ul class="timeline">
+            <template x-for="h in history" :key="h.id">
+              <li :class="!h.end_date && 'now'">
+                <b x-text="`${h.position_title} · ${h.department_name}`"></b>
+                <small x-text="`${fmt.date(h.start_date)} – ${h.end_date ? fmt.date(h.end_date) : 'present'} · ${h.reason}${h.manager_name ? ' · manager ' + h.manager_name : ''}`"></small>
+              </li>
+            </template>
+          </ul>
+        </article>
+
+        <!-- Contracts -->
+        <article class="card flush rise" x-show="tab === 'contracts'">
+          <div class="card-head" style="padding:22px 22px 0">
+            <h3>Contracts</h3>
+            <button class="btn sm" x-show="isHR && e.status === 'active'" @click="openContract()">New contract</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Type</th><th>Start</th><th>End</th><th class="num">Monthly gross</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="c in contracts" :key="c.id">
+                  <tr>
+                    <td x-text="LABELS.contract[c.contract_type]"></td>
+                    <td class="num" x-text="fmt.date(c.start_date)"></td>
+                    <td class="num" x-text="c.end_date ? fmt.date(c.end_date) : 'Open-ended'"></td>
+                    <td class="num" x-text="hr.money(c.salary)"></td>
+                    <td class="right"><span class="chip green" x-show="c.is_current">Current</span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!contracts.length"><b>No contracts</b></div>
+          </div>
+        </article>
+
+        <!-- Qualifications -->
+        <article class="card flush rise" x-show="tab === 'qualifications'">
+          <div class="card-head" style="padding:22px 22px 0">
+            <h3>Qualifications</h3>
+            <button class="btn sm" x-show="isHR" @click="openQualification()">Add</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Title</th><th>Type</th><th>Institution</th><th>Obtained</th><th>Expires</th><th x-show="isHR"></th></tr></thead>
+              <tbody>
+                <template x-for="q in qualifications" :key="q.id">
+                  <tr>
+                    <td><b style="font-weight:600" x-text="q.title"></b></td>
+                    <td><span class="chip" x-text="LABELS.qualification[q.kind]"></span></td>
+                    <td class="muted" x-text="q.institution || '—'"></td>
+                    <td class="num" x-text="fmt.date(q.obtained_on)"></td>
+                    <td class="num" x-text="fmt.date(q.expires_on)"></td>
+                    <td class="right" x-show="isHR"><button class="btn danger sm" @click="deleteQualification(q)">Delete</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!qualifications.length"><b>No qualifications recorded</b></div>
+          </div>
+        </article>
+
+        <!-- Documents -->
+        <article class="card flush rise" x-show="tab === 'documents'">
+          <div class="card-head" style="padding:22px 22px 0">
+            <h3>Personnel documents</h3>
+            <button class="btn sm" x-show="isHR" @click="openUpload()">Upload</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Document</th><th>Category</th><th>Size</th><th>Uploaded</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="d in documents" :key="d.id">
+                  <tr>
+                    <td><b style="font-weight:600" x-text="d.title"></b><div class="muted" style="font-size:12.5px" x-text="d.filename"></div></td>
+                    <td><span class="chip" x-text="LABELS.document[d.category] || d.category"></span></td>
+                    <td class="muted num" x-text="hr.size(d.size)"></td>
+                    <td class="muted num" x-text="fmt.date(d.created_at)"></td>
+                    <td><div class="row-actions">
+                      <a class="btn light sm" :href="`/api/employees/${e.id}/documents/${d.id}`" target="_blank" rel="noopener">Open</a>
+                      <button class="btn danger sm" x-show="isHR" @click="deleteDocument(d)">Delete</button>
+                    </div></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!documents.length"><b>No documents</b>PDF, image or Word files up to 10 MB.</div>
+          </div>
+        </article>
+      </div>
+    </template>
+
+    <!-- Edit own details (FR-CORE-13) -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'self'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveSelf" novalidate>
+        <h2>Edit my details</h2>
+        <p class="sub">You can keep your contact details and bank account up to date. For other changes, send an HR request.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Phone</label><input class="input" x-model="form.phone" placeholder="+90 5xx xxx xx xx"></div>
+        <div class="field"><label>Address</label><textarea class="input" rows="2" x-model="form.address"></textarea></div>
+        <div class="field"><label>IBAN for salary payments</label><input class="input" x-model="form.iban" :placeholder="e?.iban_masked || 'TR…'"><span class="hint">Leave empty to keep the current one</span></div>
+        <div class="modal-foot">
+          <a class="link-btn" href="/requests.html#new" style="margin-right:auto">Other change? Ask HR</a>
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Save</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Edit profile -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'edit'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveProfile" novalidate>
+        <h2>Edit profile</h2>
+        <p class="sub">A new position or manager starts a new period in the job history.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>First name</label><input class="input" x-model="form.first_name"></div>
+          <div class="field"><label>Last name</label><input class="input" x-model="form.last_name"></div>
+          <div class="field"><label>Phone</label><input class="input" x-model="form.phone"></div>
+          <div class="field"><label>Birth date</label><input class="input" type="date" x-model="form.birth_date"></div>
+        </div>
+        <div class="field"><label>Address</label><textarea class="input" rows="2" x-model="form.address"></textarea></div>
+        <div class="grid-2">
+          <div class="field"><label>National ID</label><input class="input" x-model="form.national_id" :placeholder="e?.national_id_masked || ''"><span class="hint">Leave empty to keep</span></div>
+          <div class="field"><label>IBAN</label><input class="input" x-model="form.iban" :placeholder="e?.iban_masked || 'TR…'"><span class="hint">Leave empty to keep</span></div>
+          <div class="field"><label>Department</label>
+            <select class="input" x-model="form.department_id" @change="form.position_id = ''">
+              <template x-for="d in departments" :key="d.id"><option :value="d.id" x-text="d.name" :selected="String(d.id) === String(form.department_id)"></option></template>
+            </select>
+          </div>
+          <div class="field"><label>Position</label>
+            <select class="input" x-model="form.position_id">
+              <option value="">Choose…</option>
+              <template x-for="p in hr.positionsOf(positions, form.department_id)" :key="p.id">
+                <option :value="p.id" :disabled="!p.vacant && p.id !== e?.position_id" :selected="String(p.id) === String(form.position_id)" x-text="p.id === e?.position_id ? `${p.title} (current)` : hr.positionLabel(p)"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Manager</label>
+          <div class="picked" x-show="picked"><span x-text="picked?.full_name"></span><button type="button" class="link-btn" @click="pick(null)">Remove</button></div>
+          <div class="picker" x-show="!picked" @click.outside="pickerOpen = false">
+            <input class="input" placeholder="No manager — search to assign one" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" @focus="pickerOpen = true">
+            <div class="picker-menu" x-show="pickerOpen && pickerResults.length">
+              <template x-for="p in pickerResults.filter((x) => x.id !== e?.id)" :key="p.id">
+                <button type="button" @click="pick(p)">
+                  <span class="avatar sm" :style="{ background: fmt.tint(p.full_name) }" x-text="fmt.initials(p.full_name)"></span>
+                  <span><span x-text="p.full_name"></span><small x-text="`${p.position_title} · ${p.department_name}`"></small></span>
+                </button>
+              </template>
+              <div class="picker-more" x-show="pickerMore" x-text="`${pickerMore} more — type more of the name to narrow down`"></div>
+            </div>
+          </div>
+        </div>
+        <div class="field" x-show="jobChanged()"><label>Effective date of the change</label><input class="input" type="date" x-model="form.change_date"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="busy ? 'Saving…' : 'Save changes'"></button>
+        </div>
+      </form>
+    </div>
+
+    <!-- End employment -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'terminate'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="terminate" novalidate>
+        <h2>End employment</h2>
+        <p class="sub">The person can no longer sign in, their seat opens up, and open contracts end on this date.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Last working day</label><input class="input" type="date" x-model="form.termination_date"></div>
+        <div class="field"><label>Reason</label><textarea class="input" rows="2" x-model="form.reason" placeholder="Resignation, end of contract, …"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn danger" :disabled="busy">End employment</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- New contract -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'contract'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveContract" novalidate>
+        <h2>New contract</h2>
+        <p class="sub">The current contract ends the day before the new one starts.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Type</label>
+          <select class="input" x-model="form.contract_type">
+            <template x-for="(label, key) in LABELS.contract" :key="key"><option :value="key" x-text="label"></option></template>
+          </select>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Start date</label><input class="input" type="date" x-model="form.start_date"></div>
+          <div class="field"><label>End date <span class="muted" x-show="form.contract_type !== 'fixed_term'">(optional)</span></label><input class="input" type="date" x-model="form.end_date"></div>
+        </div>
+        <div class="field"><label>Monthly gross salary</label><input class="input num" type="number" min="0" step="0.01" x-model="form.salary"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Add contract</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Qualification -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'qualification'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveQualification" novalidate>
+        <h2>Add a qualification</h2>
+        <p class="sub">Education or a certificate.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Type</label>
+            <select class="input" x-model="form.kind">
+              <template x-for="(label, key) in LABELS.qualification" :key="key"><option :value="key" x-text="label"></option></template>
+            </select>
+          </div>
+          <div class="field"><label>Institution <span class="muted">(optional)</span></label><input class="input" x-model="form.institution"></div>
+        </div>
+        <div class="field"><label>Title</label><input class="input" x-model="form.title" placeholder="BSc Computer Engineering"></div>
+        <div class="grid-2">
+          <div class="field"><label>Obtained on</label><input class="input" type="date" x-model="form.obtained_on"></div>
+          <div class="field"><label>Expires on <span class="muted">(optional)</span></label><input class="input" type="date" x-model="form.expires_on"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Add</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Upload -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'upload'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="upload" novalidate>
+        <h2>Upload a document</h2>
+        <p class="sub">PDF, PNG, JPEG or Word, up to 10 MB.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Title</label><input class="input" x-model="form.title" placeholder="Employment contract"></div>
+          <div class="field"><label>Category</label>
+            <select class="input" x-model="form.category">
+              <template x-for="(label, key) in LABELS.document" :key="key"><option :value="key" x-text="label"></option></template>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>File</label><input class="input" type="file" x-ref="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="busy ? 'Uploading…' : 'Upload'"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script>
+  // Without an id this page shows the signed-in employee's own profile.
+  if (!new URLSearchParams(location.search).get('id')) document.body.dataset.page = 'profile';
+</script>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function employeePage() {
+    return {
+      ...personPicker(),
+      hr, LABELS,
+      e: null, failed: '', tab: 'overview', isHR: false, isSelf: false, canList: false,
+      canSeeSensitive: false, canSeeContracts: false, canSeeDocuments: false,
+      sensitive: null, arrangement: null, history: [], contracts: [], qualifications: [], documents: [],
+      departments: [], positions: [], modal: null, form: {}, busy: false, error: '',
+
+      async init() {
+        const user = await window.session;
+        const session = Alpine.store('session');
+        const id = new URLSearchParams(location.search).get('id') || 'me';
+        try {
+          this.e = await api.get(id === 'me' ? '/api/employees/me' : `/api/employees/${id}`);
+        } catch (err) {
+          this.failed = err.status === 404 ? 'Employee record not found' : err.message;
+          return;
+        }
+        document.title = `${this.e.full_name} · HRM`;
+        this.isHR = session.has('hr');
+        this.isSelf = this.e.user_id === user.id;
+        this.canList = session.has('hr', 'payroll', 'manager');
+        this.canSeeSensitive = this.isSelf || session.has('hr', 'payroll');
+        this.canSeeContracts = this.canSeeSensitive;
+        this.canSeeDocuments = this.isSelf || this.isHR;
+        api.get(`/api/work-arrangements/${this.e.id}`).then((a) => { this.arrangement = a.arrangement; }).catch(() => {});
+        const tab = location.hash.slice(1);
+        this.show(['history', 'contracts', 'qualifications', 'documents'].includes(tab) ? tab : 'overview');
+      },
+      async reloadEmployee() { this.e = await api.get(`/api/employees/${this.e.id}`); },
+      async show(tab) {
+        this.tab = tab;
+        history.replaceState(null, '', `${location.pathname}${location.search}${tab === 'overview' ? '' : '#' + tab}`);
+        const base = `/api/employees/${this.e.id}`;
+        try {
+          if (tab === 'history') this.history = await api.get(`${base}/history`);
+          if (tab === 'contracts') this.contracts = await api.get(`${base}/contracts`);
+          if (tab === 'qualifications') this.qualifications = await api.get(`${base}/qualifications`);
+          if (tab === 'documents') this.documents = await api.get(`${base}/documents`);
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async setArrangement(value) {
+        try {
+          this.arrangement = (await api.request('PUT', `/api/work-arrangements/${this.e.id}`, { arrangement: value })).arrangement;
+          Alpine.store('toast').show('Work arrangement updated');
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async reveal() {
+        try { this.sensitive = await api.get(`/api/employees/${this.e.id}/sensitive`); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+
+      async run(action, success) {
+        this.error = '';
+        this.busy = true;
+        try {
+          const result = await action();
+          Alpine.store('toast').show(success);
+          return result ?? true;
+        } catch (err) {
+          if (this.modal) this.error = err.message; else Alpine.store('toast').error(err);
+        } finally {
+          this.busy = false;
+        }
+      },
+
+      // ----- profile -----
+      async openEdit() {
+        Object.assign(this, await hr.orgOptions());
+        this.error = '';
+        const e = this.e;
+        this.form = {
+          first_name: e.first_name, last_name: e.last_name, phone: e.phone || '', address: e.address || '',
+          birth_date: e.birth_date || '', national_id: '', iban: '',
+          department_id: e.department_id, position_id: e.position_id, change_date: hr.today(),
+        };
+        this.pickerQuery = '';
+        this.picked = e.manager_id ? { id: e.manager_id, full_name: e.manager_name } : null;
+        this.modal = 'edit';
+      },
+      jobChanged() {
+        if (!this.e) return false;
+        return String(this.form.position_id) !== String(this.e.position_id) || (this.picked?.id ?? null) !== this.e.manager_id;
+      },
+      async saveProfile() {
+        if (!this.form.position_id) { this.error = 'Choose a position.'; return; }
+        const f = this.form;
+        const body = {
+          first_name: f.first_name, last_name: f.last_name, phone: f.phone || null, address: f.address || null,
+          birth_date: f.birth_date || null, position_id: Number(f.position_id), manager_id: this.picked?.id ?? null,
+        };
+        if (f.national_id) body.national_id = f.national_id;
+        if (f.iban) body.iban = f.iban;
+        if (this.jobChanged()) body.change_date = f.change_date;
+        const saved = await this.run(() => api.patch(`/api/employees/${this.e.id}`, body), 'Profile saved');
+        if (saved) { this.e = saved; this.sensitive = null; this.modal = null; this.show(this.tab); }
+      },
+      openSelfEdit() {
+        this.error = '';
+        this.form = { phone: this.e.phone || '', address: this.e.address || '', iban: '' };
+        this.modal = 'self';
+      },
+      async saveSelf() {
+        const f = this.form;
+        const body = { phone: f.phone || null, address: f.address || null };
+        if (f.iban) body.iban = f.iban;
+        const saved = await this.run(() => api.patch('/api/employees/me', body), 'Your details are saved');
+        if (saved) { this.e = saved; this.sensitive = null; this.modal = null; }
+      },
+      openTerminate() {
+        this.error = '';
+        this.form = { termination_date: hr.today(), reason: '' };
+        this.modal = 'terminate';
+      },
+      async terminate() {
+        const saved = await this.run(() => api.post(`/api/employees/${this.e.id}/terminate`, this.form), 'Employment ended');
+        if (saved) { this.e = saved; this.modal = null; }
+      },
+
+      // ----- contracts -----
+      openContract() {
+        this.error = '';
+        this.form = { contract_type: 'permanent', start_date: hr.today(), end_date: '', salary: '' };
+        this.modal = 'contract';
+      },
+      async saveContract() {
+        const body = { ...this.form, end_date: this.form.end_date || null };
+        const done = await this.run(() => api.post(`/api/employees/${this.e.id}/contracts`, body), 'Contract added');
+        if (done) { this.modal = null; this.show('contracts'); }
+      },
+
+      // ----- qualifications -----
+      openQualification() {
+        this.error = '';
+        this.form = { kind: 'education', title: '', institution: '', obtained_on: '', expires_on: '' };
+        this.modal = 'qualification';
+      },
+      async saveQualification() {
+        const f = this.form;
+        const body = { ...f, institution: f.institution || null, obtained_on: f.obtained_on || null, expires_on: f.expires_on || null };
+        const done = await this.run(() => api.post(`/api/employees/${this.e.id}/qualifications`, body), 'Qualification added');
+        if (done) { this.modal = null; this.show('qualifications'); }
+      },
+      async deleteQualification(q) {
+        if (!confirm(`Delete "${q.title}"?`)) return;
+        const done = await this.run(() => api.delete(`/api/employees/${this.e.id}/qualifications/${q.id}`), 'Qualification deleted');
+        if (done) this.show('qualifications');
+      },
+
+      // ----- documents -----
+      openUpload() {
+        this.error = '';
+        this.form = { title: '', category: 'contract' };
+        if (this.$refs.file) this.$refs.file.value = '';
+        this.modal = 'upload';
+      },
+      async upload() {
+        const file = this.$refs.file.files[0];
+        if (!file) { this.error = 'Choose a file.'; return; }
+        const data = new FormData();
+        data.append('title', this.form.title);
+        data.append('category', this.form.category);
+        data.append('file', file);
+        const done = await this.run(() => api.post(`/api/employees/${this.e.id}/documents`, data), 'Document uploaded');
+        if (done) { this.modal = null; this.show('documents'); }
+      },
+      async deleteDocument(d) {
+        if (!confirm(`Delete "${d.title}"?`)) return;
+        const done = await this.run(() => api.delete(`/api/employees/${this.e.id}/documents/${d.id}`), 'Document deleted');
+        if (done) this.show('documents');
+      },
+    };
+  }
+</script>
+</body>
+</html>

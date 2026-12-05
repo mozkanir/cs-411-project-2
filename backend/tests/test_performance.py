@@ -1,0 +1,84 @@
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02).
+
+The company is built once for this module with the seed generator: 5,000 employees
+with contracts, salary components, leave and a month of attendance (about 100,000
+check-ins). Skip these slower tests with:  uv run pytest -m "not perf"
+"""
+
+import time
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings
+from app.database import create_db_engine
+from app.main import create_app
+from app.platform.security import hash_password
+from app.seed import DEMO_ACCOUNTS, DEMO_PASSWORD, _months_back, populate
+
+pytestmark = pytest.mark.perf
+
+EMPLOYEES = 5000
+
+
+@pytest.fixture(scope="module")
+def company(tmp_path_factory):
+    settings = Settings()
+    settings.security.bcrypt_rounds = 4
+    settings.app.uploads_dir = str(tmp_path_factory.mktemp("uploads"))
+    engine = create_db_engine("sqlite://", poolclass=StaticPool)
+    app = create_app(settings=settings, engine=engine)
+    with TestClient(app) as client:
+        with app.state.database.session_factory() as db:
+            result = populate(db, EMPLOYEES, payroll=False, settings=settings,
+                              password_hash=hash_password(DEMO_PASSWORD, rounds=4))
+        yield client, settings, result
+    engine.dispose()
+
+
+def login(client, role):
+    response = client.post("/api/auth/login", json={"email": DEMO_ACCOUNTS[role][0], "password": DEMO_PASSWORD})
+    assert response.status_code == 200
+
+
+def timed(call):
+    start = time.perf_counter()
+    response = call()
+    return response, time.perf_counter() - start
+
+
+def test_nfr_perf_01_employee_list_and_search_within_one_second(company):
+    client, _settings, result = company
+    assert result.employees == EMPLOYEES
+    login(client, "hr")
+
+    departments = client.get("/api/departments").json()
+    checks = {
+        "first page": {"page": 1, "size": 20},
+        "last page": {"page": EMPLOYEES // 20, "size": 20},
+        "search by name": {"q": "kaya"},
+        "search by employee no": {"q": "E04"},
+        "filter by department and status": {"department_id": departments[3]["id"], "status": "active"},
+    }
+    for name, params in checks.items():
+        response, seconds = timed(lambda p=params: client.get("/api/employees", params=p))
+        assert response.status_code == 200, name
+        assert seconds < 1.0, f"{name} took {seconds:.2f}s"
+    assert client.get("/api/employees", params={"size": 1}).json()["total"] == EMPLOYEES
+
+
+def test_nfr_perf_02_payroll_run_within_thirty_seconds(company):
+    client, _settings, result = company
+    login(client, "payroll")
+    year, month = _months_back(date.today(), 1)  # the month with attendance, leave and bonuses
+    response, seconds = timed(lambda: client.post("/api/payroll/runs", json={"year": year, "month": month}))
+    assert response.status_code == 201, response.text
+    run = response.json()
+    assert run["employee_count"] >= result.active * 0.95
+    assert float(run["total_net"]) > 0
+    assert seconds < 30, f"payroll run took {seconds:.1f}s"
+
+    _response, approve_seconds = timed(lambda: client.post(f"/api/payroll/runs/{run['id']}/approve"))
+    assert approve_seconds < 30, f"approval took {approve_seconds:.1f}s"

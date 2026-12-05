@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .toolbar input[type="date"] { width: auto; }
+    .action { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12.5px; }
+    td.details { color: var(--ink-2); max-width: 340px; }
+  </style>
+</head>
+<body data-page="audit" data-roles="admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="auditPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Administration</div><h1>Audit log</h1></div>
+      <p class="muted" style="margin:0;max-width:380px">Every sign-in and every change to accounts or personal data is recorded here.</p>
+    </div>
+
+    <article class="card flush rise">
+      <div class="toolbar">
+        <select class="input" x-model="action" @change="reload()">
+          <option value="">All events</option>
+          <template x-for="a in ACTIONS" :key="a.value"><option :value="a.value" x-text="a.label"></option></template>
+        </select>
+        <div class="input-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input with-icon" placeholder="Filter by person (email)" x-model="actor" @input.debounce.300ms="reload()">
+        </div>
+        <input class="input" type="date" x-model="from" @change="reload()" aria-label="From date">
+        <input class="input" type="date" x-model="to" @change="reload()" aria-label="To date">
+        <button class="link-btn" x-show="action || actor || from || to" @click="clear()">Clear filters</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>When</th><th>Event</th><th>Person</th><th>Details</th><th>IP address</th></tr></thead>
+          <tbody>
+            <template x-for="e in items" :key="e.id">
+              <tr>
+                <td class="num" style="white-space:nowrap" x-text="fmt.dateTime(e.created_at)"></td>
+                <td><span class="chip action" :class="tone(e.action)" x-text="e.action"></span></td>
+                <td x-text="e.actor_email || '—'"></td>
+                <td class="details" x-text="describe(e)"></td>
+                <td class="muted num" x-text="e.ip_address || '—'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="loaded && !items.length"><b>No events match these filters</b>Try a wider date range.</div>
+      </div>
+      <div class="pager" x-show="total > 0">
+        <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+        <div class="actions">
+          <button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+          <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button>
+        </div>
+      </div>
+    </article>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script>
+  function auditPage() {
+    const params = new URLSearchParams(location.search);
+    return {
+      ACTIONS: [
+        { value: 'auth.', label: 'All sign-in events' },
+        { value: 'auth.login_failed', label: 'Failed sign-ins' },
+        { value: 'user.', label: 'Account changes' },
+        { value: 'user.password', label: 'Password changes' },
+      ],
+      items: [], total: 0, page: 1, size: 25, loaded: false,
+      action: params.get('action') || '', actor: '', from: '', to: '',
+      async init() { await window.session; await this.load(); },
+      async load() {
+        const data = await api.get('/api/audit', {
+          action: this.action,
+          actor: this.actor,
+          date_from: this.from ? new Date(`${this.from}T00:00:00`).toISOString() : '',
+          date_to: this.to ? new Date(`${this.to}T23:59:59`).toISOString() : '',
+          page: this.page,
+          size: this.size,
+        });
+        this.items = data.items;
+        this.total = data.total;
+        this.loaded = true;
+      },
+      reload() { this.page = 1; this.load(); },
+      clear() { this.action = this.actor = this.from = this.to = ''; this.reload(); },
+      tone(action) {
+        if (action.endsWith('failed') || action.endsWith('deactivated')) return 'orange';
+        if (action.startsWith('auth.')) return 'blue';
+        return '';
+      },
+      describe(e) {
+        const target = e.entity_type && e.entity_id ? `${e.entity_type} #${e.entity_id}` : '';
+        return [e.details, target].filter(Boolean).join(' · ') || '—';
+      },
+    };
+  }
+</script>
+</body>
+</html>

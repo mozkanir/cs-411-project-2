@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My payslips · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .latest .stat { margin: 6px 0 8px; }
+    .latest .muted { font-size: 13px; }
+  </style>
+</head>
+<body data-page="payslips" data-roles="employee">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="payslipsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Pay</div><h1>My payslips</h1></div>
+    </div>
+
+    <div class="bento" x-show="latest">
+      <article class="card dark span-5 latest rise">
+        <div class="card-head"><h3>Latest net pay</h3><span class="chip green" x-text="latest && hr.monthName(latest.year, latest.month)"></span></div>
+        <div class="stat num" x-text="latest && hr.money(latest.net)"></div>
+        <div class="muted" x-text="latest && `Gross ${hr.money(latest.gross)}`"></div>
+        <a class="btn lime sm" style="margin-top:18px;align-self:flex-start" :href="latest && `/payslip.html?id=${latest.id}`">Open payslip</a>
+      </article>
+      <article class="card flush span-7 rise">
+        <div class="card-head" style="padding:22px 22px 0"><h3>All payslips</h3></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Month</th><th class="num">Gross</th><th class="num">Net</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="p in payslips" :key="p.id">
+                <tr>
+                  <td><b style="font-weight:600" x-text="hr.monthName(p.year, p.month)"></b></td>
+                  <td class="num" x-text="hr.money(p.gross)"></td>
+                  <td class="num"><b x-text="hr.money(p.net)"></b></td>
+                  <td class="right"><a class="btn light sm" :href="`/payslip.html?id=${p.id}`">View</a></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+
+    <article class="card empty" x-show="loaded && !latest">
+      <b>No payslips yet</b>
+      <span>Your payslip appears here once the month's payroll is approved. You will get a notification.</span>
+    </article>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function payslipsPage() {
+    return {
+      hr, payslips: [], latest: null, loaded: false,
+      async init() {
+        await window.session;
+        try {
+          this.payslips = await api.get('/api/payroll/payslips/me');
+        } catch (err) {
+          if (err.status !== 404) Alpine.store('toast').error(err);  // no employee record yet
+        }
+        this.latest = this.payslips[0] || null;
+        this.loaded = true;
+      },
+    };
+  }
+</script>
+</body>
+</html>

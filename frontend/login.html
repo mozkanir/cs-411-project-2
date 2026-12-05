@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .auth { display: grid; grid-template-columns: 1.05fr 1fr; min-height: 100vh; padding: 14px; gap: 14px; }
+    .hero {
+      background: var(--dark); color: #fff; border-radius: 28px; padding: 36px 40px;
+      display: flex; flex-direction: column; position: relative; overflow: hidden;
+    }
+    .hero .brand { padding: 0; color: #fff; }
+    .hero .brand-mark { background: var(--lime); }
+    .hero .brand-mark i { background: var(--ink); }
+    .hero h2 { font-size: 46px; line-height: 1.04; font-weight: 800; letter-spacing: -0.045em; margin: auto 0 18px; max-width: 520px; }
+    .hero h2 span { color: var(--lime); }
+    .hero p { color: #9aa0ab; max-width: 420px; margin: 0; }
+    .floating { position: absolute; right: 36px; top: 96px; display: flex; flex-direction: column; gap: 12px; width: 250px; }
+    .mini { background: var(--dark-2); border-radius: 18px; padding: 16px 18px; animation: float 6s ease-in-out infinite; }
+    .mini:nth-child(2) { margin-left: -46px; animation-delay: -2s; }
+    .mini:nth-child(3) { animation-delay: -4s; }
+    .mini small { color: #7d828d; font-size: 12px; font-weight: 600; display: block; }
+    .mini b { font-size: 26px; font-weight: 800; letter-spacing: -0.04em; }
+    .mini .row { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13.5px; }
+    .mini .ok { width: 28px; height: 28px; border-radius: 9px; background: var(--lime); color: var(--ink); display: grid; place-items: center; }
+    .mini .ok svg { width: 15px; height: 15px; }
+    .bars { display: flex; align-items: end; gap: 5px; height: 36px; margin-top: 8px; }
+    .bars i { flex: 1; border-radius: 5px; background: #2c3039; }
+    .bars i.on { background: var(--lime); }
+    @keyframes float { 50% { transform: translateY(-6px); } }
+
+    .panel { display: grid; place-items: center; padding: 32px 16px; }
+    .form-box { width: 100%; max-width: 380px; }
+    .form-box h1 { font-size: 30px; }
+    .form-box .lead { color: var(--ink-3); margin: 8px 0 26px; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #e9ebef; border-radius: 13px; padding: 4px; margin-bottom: 24px; }
+    .tabs button { border: 0; background: none; padding: 9px; border-radius: 10px; font-weight: 600; color: var(--ink-2); }
+    .tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #0e0f1214; }
+    .pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--ink-3); font-size: 12.5px; font-weight: 600; }
+    .footnote { margin-top: 22px; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+
+    @media (max-width: 900px) {
+      .auth { grid-template-columns: 1fr; }
+      .hero { min-height: 260px; padding: 28px; }
+      .hero h2 { font-size: 32px; margin-top: 60px; }
+      .floating { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="auth" x-data="authPage()">
+  <section class="hero">
+    <a class="brand" href="/"><span class="brand-mark"><i></i></span>HRM</a>
+    <div class="floating" aria-hidden="true">
+      <div class="mini"><small>Time off left</small><b>9.5 days</b></div>
+      <div class="mini"><div class="row"><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Leave request approved</div></div>
+      <div class="mini"><small>This week</small><div class="bars"><i style="height:80%"></i><i style="height:95%"></i><i style="height:70%"></i><i style="height:76%"></i><i class="on" style="height:55%"></i></div></div>
+    </div>
+    <h2>Your work life, <span>all in one place.</span></h2>
+    <p>Time off, payslips, documents and your team — without the paperwork.</p>
+  </section>
+
+  <section class="panel">
+    <div class="form-box">
+      <h1 x-text="mode === 'login' ? 'Welcome back' : 'Join our team'"></h1>
+      <p class="lead" x-text="mode === 'login' ? 'Sign in with your work email.' : 'Create a candidate account to apply for open positions.'"></p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" :class="mode === 'login' && 'on'" @click="switchMode('login')">Sign in</button>
+        <button type="button" :class="mode === 'register' && 'on'" @click="switchMode('register')">I'm a candidate</button>
+      </div>
+
+      <form @submit.prevent="submit" novalidate>
+        <div class="form-error" x-show="error" x-text="error" x-cloak></div>
+
+        <div class="field" x-show="mode === 'register'" x-cloak>
+          <label for="name">Full name</label>
+          <input id="name" class="input" x-model="form.full_name" autocomplete="name" placeholder="Ada Lovelace">
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" class="input" type="email" x-model="form.email" autocomplete="email" placeholder="you@company.com" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="input-wrap">
+            <input id="password" class="input" :type="showPassword ? 'text' : 'password'" x-model="form.password"
+                   :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="••••••••" required>
+            <button type="button" class="pw-toggle" @click="showPassword = !showPassword" x-text="showPassword ? 'Hide' : 'Show'"></button>
+          </div>
+          <span class="hint" x-show="mode === 'register'" x-cloak>At least 8 characters.</span>
+        </div>
+
+        <button class="btn block" type="submit" :disabled="busy" style="margin-top:8px; padding:12px">
+          <span x-text="busy ? 'Please wait…' : (mode === 'login' ? 'Sign in' : 'Create account')"></span>
+        </button>
+      </form>
+      <p class="footnote">Forgot your password? Ask your IT administrator to reset it.</p>
+    </div>
+  </section>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script>
+  function authPage() {
+    return {
+      mode: 'login',
+      form: { email: '', password: '', full_name: '' },
+      showPassword: false,
+      busy: false,
+      error: '',
+      init() {
+        // Already signed in? Go straight to the app.
+        fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => { if (r.ok) this.goNext(); });
+      },
+      switchMode(mode) { this.mode = mode; this.error = ''; },
+      goNext() {
+        const next = new URLSearchParams(location.search).get('next');
+        // Only allow redirects inside this site.
+        location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      },
+      async submit() {
+        this.error = '';
+        if (!this.form.email || !this.form.password) { this.error = 'Please enter your email and password.'; return; }
+        this.busy = true;
+        try {
+          if (this.mode === 'login') {
+            await api.post('/api/auth/login', { email: this.form.email, password: this.form.password });
+          } else {
+            await api.post('/api/auth/register', this.form);
+          }
+          this.goNext();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>

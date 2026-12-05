@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .profile .avatar { width: 64px; height: 64px; font-size: 22px; margin-bottom: 16px; }
+    .profile b.name { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; display: block; }
+    .rows { margin-top: 20px; }
+    .rows div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+    .rows dt { color: var(--ink-3); }
+    .rows dd { margin: 0; font-weight: 600; text-align: right; }
+    .strength { display: flex; gap: 4px; margin-top: 8px; }
+    .strength i { flex: 1; height: 4px; border-radius: 99px; background: var(--line); }
+  </style>
+</head>
+<body data-page="account">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="accountPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Settings</div><h1>Your account</h1></div>
+    </div>
+
+    <section class="bento">
+      <article class="card profile span-5 rise">
+        <span class="avatar" :style="{ background: fmt.tint(user.full_name) }" x-text="fmt.initials(user.full_name)"></span>
+        <b class="name" x-text="user.full_name"></b>
+        <span class="muted" x-text="user.email"></span>
+        <dl class="rows">
+          <div><dt>Roles</dt><dd><span class="chips" style="justify-content:flex-end">
+            <template x-for="role in user.roles" :key="role"><span class="chip" x-text="fmt.role(role)"></span></template>
+          </span></dd></div>
+          <div><dt>Status</dt><dd><span class="chip green">Active</span></dd></div>
+          <div><dt>Member since</dt><dd x-text="fmt.date(user.created_at)"></dd></div>
+        </dl>
+      </article>
+
+      <article class="card span-7 rise">
+        <div class="card-head"><h3>Change password</h3></div>
+        <p class="muted" style="margin:-6px 0 20px">Use at least 8 characters. A mix of words, numbers and symbols is stronger.</p>
+        <form @submit.prevent="submit" novalidate style="max-width:440px">
+          <div class="form-error" x-show="error" x-text="error"></div>
+          <div class="field">
+            <label for="current">Current password</label>
+            <input id="current" class="input" type="password" x-model="form.current_password" autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="new">New password</label>
+            <input id="new" class="input" type="password" x-model="form.new_password" autocomplete="new-password">
+            <div class="strength" aria-hidden="true">
+              <template x-for="i in 4"><i :style="i <= strength && `background:${strengthColor}`"></i></template>
+            </div>
+          </div>
+          <div class="field">
+            <label for="confirm">Repeat new password</label>
+            <input id="confirm" class="input" type="password" x-model="confirm" autocomplete="new-password">
+          </div>
+          <button class="btn" type="submit" :disabled="busy" x-text="busy ? 'Saving…' : 'Update password'"></button>
+        </form>
+      </article>
+    </section>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script>
+  function accountPage() {
+    return {
+      user: { full_name: '', roles: [] },
+      form: { current_password: '', new_password: '' },
+      confirm: '',
+      busy: false,
+      error: '',
+      async init() { this.user = await window.session; },
+      get strength() {
+        const p = this.form.new_password;
+        if (!p) return 0;
+        let score = p.length >= 8 ? 1 : 0;
+        if (p.length >= 12) score++;
+        if (/[0-9]/.test(p) && /[a-zA-Z]/.test(p)) score++;
+        if (/[^a-zA-Z0-9]/.test(p)) score++;
+        return Math.max(score, 1);
+      },
+      get strengthColor() { return ['var(--red)', 'var(--orange)', 'var(--blue)', 'var(--green)'][this.strength - 1]; },
+      async submit() {
+        this.error = '';
+        if (this.form.new_password.length < 8) { this.error = 'The new password must have at least 8 characters.'; return; }
+        if (this.form.new_password !== this.confirm) { this.error = 'The new passwords do not match.'; return; }
+        this.busy = true;
+        try {
+          await api.post('/api/auth/change-password', this.form);
+          this.form = { current_password: '', new_password: '' };
+          this.confirm = '';
+          Alpine.store('toast').show('Your password has been updated');
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>

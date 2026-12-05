@@ -1,0 +1,40 @@
+# HRM system configuration.
+# Business rules live here so that they can change without code changes (NFR-MOD-01).
+# Every value has a default in app/config.py; remove a key to fall back to its default.
+
+app:
+  name: "HRM System"
+  database_url: "sqlite:///./demo.db"
+  frontend_dir: "../frontend"
+  token_expire_minutes: 60
+  uploads_dir: "./uploads"   # personnel documents (FR-CORE-03)
+  max_upload_mb: 10
+
+security:
+  # Secrets (secret key, encryption key, admin password) are NOT stored here.
+  # Set HRM_SECRET_KEY, HRM_ENCRYPTION_KEY and HRM_ADMIN_PASSWORD in production.
+  cookie_secure: false
+  bcrypt_rounds: 12
+  bootstrap_admin_email: "admin@hrm.local"
+
+working_time:
+  standard_hours_per_day: 8
+
+leave_types:
+  - code: ANNUAL
+    name: "Annual Leave"
+    annual_days: 14
+    paid: true
+  - code: SICK
+    name: "Sick Leave"
+    annual_days: 10
+    paid: true
+  - code: UNPAID
+    name: "Unpaid Leave"
+    annual_days: 0
+    paid: false
+
+payroll:
+  income_tax_rate: 0.15
+  social_security_rate: 0.14
+  overtime_multiplier: 1.5

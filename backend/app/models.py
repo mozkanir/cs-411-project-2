@@ -1,0 +1,16 @@
+"""Registry of all database models.
+
+Importing this module imports every module's ``models.py`` so that their tables
+are registered on ``Base.metadata`` before the tables are created. When a new
+module with models is added, import its models here.
+"""
+
+from app.core_hr.attendance import models as attendance_models  # noqa: F401
+from app.core_hr.employees import models as employee_models  # noqa: F401
+from app.core_hr.leave import models as leave_models  # noqa: F401
+from app.core_hr.payroll import models as payroll_models  # noqa: F401
+from app.core_hr.requests import models as request_models  # noqa: F401
+from app.core_hr.organization import models as organization_models  # noqa: F401
+from app.platform.audit import models as audit_models  # noqa: F401
+from app.platform.notifications import models as notification_models  # noqa: F401
+from app.platform.users import models as user_models  # noqa: F401

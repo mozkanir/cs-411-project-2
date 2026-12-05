@@ -60,11 +60,10 @@ Measurable targets for each attribute are defined as non-functional requirements
 
 ### 5. Usability
 
-**Rationale:** Most users (employees, managers, candidates) are not technical. Employee Self-Service must be usable from both web and mobile devices.
+**Rationale:** Most users (employees, managers, candidates) are not technical.
 
 **How we achieve it:**
 - A single dashboard that adapts its content to the user's role.
-- A responsive user interface that works on mobile screens.
 - The HR Copilot, which lets users ask questions in natural language.
 - Clear error, confirmation and status messages.
 

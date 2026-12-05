@@ -1,6 +1,7 @@
 # Ignore Course Documents and Notes
 CS411-*.pdf
 notes.md
+phases.md
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -225,3 +226,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# HRM project
+backend/*.db
+backend/uploads/

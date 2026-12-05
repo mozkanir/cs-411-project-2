@@ -1,0 +1,26 @@
+[project]
+name = "hrm-backend"
+version = "0.1.0"
+description = "Back end (REST API) of the HRM system"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy>=2.0",
+    "pyyaml",
+    "pyjwt>=2.15.1",
+    "bcrypt>=5.1.0",
+    "cryptography>=51.0.1",
+    "python-multipart>=0.0.34",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "httpx",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["perf: performance tests with 5,000 employees (deselect with -m \"not perf\")"]

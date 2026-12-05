@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .account { gap: 0; }
+    .account .who { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+    .account .avatar { width: 54px; height: 54px; font-size: 18px; }
+    .account .who b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -0.03em; }
+    .account .who span { color: #9aa0ab; font-size: 13px; }
+    .account .chip { background: var(--dark-2); color: #e6e8ec; }
+    .account .chip.first { background: var(--lime); color: var(--ink); }
+    .account .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 22px 0; }
+    .account .meta div { background: var(--dark-2); border-radius: 14px; padding: 12px 14px; }
+    .account .meta small { display: block; color: #7d828d; font-size: 12px; font-weight: 600; }
+    .account .meta b { font-size: 15px; font-weight: 700; }
+    .account .btn { margin-top: auto; align-self: flex-start; }
+    .metric small { color: var(--ink-3); font-size: 13px; font-weight: 500; margin-top: 8px; display: block; }
+    .metric.alert .stat { color: var(--orange); }
+    .soon p { color: #c3d2ff; margin: 6px 0 0; max-width: 520px; }
+    .soon h3 { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
+  </style>
+</head>
+<body data-page="home">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="homePage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div>
+        <div class="eyebrow" x-text="today"></div>
+        <h1>Good <span x-text="partOfDay"></span>, <span x-text="firstName"></span></h1>
+      </div>
+      <div class="actions" x-show="$store.session.has('admin')">
+        <a class="btn light" href="/admin/audit.html">Audit log</a>
+        <a class="btn" href="/admin/users.html?new=1">Add user</a>
+      </div>
+    </div>
+
+    <section class="bento">
+      <!-- Account -->
+      <article class="card dark account span-5 rise">
+        <div class="card-head"><h3>Your account</h3><a href="/account.html">Settings</a></div>
+        <div class="who">
+          <span class="avatar" :style="{ background: fmt.tint(user.full_name) }" x-text="fmt.initials(user.full_name)"></span>
+          <div><b x-text="user.full_name"></b><span x-text="user.email"></span></div>
+        </div>
+        <div class="chips">
+          <template x-for="(role, i) in user.roles" :key="role">
+            <span class="chip" :class="i === 0 && 'first'" x-text="fmt.role(role)"></span>
+          </template>
+        </div>
+        <div class="meta">
+          <div><small>Member since</small><b x-text="fmt.date(user.created_at)"></b></div>
+          <div><small>Unread</small><b class="num" x-text="$store.session.unread + ' notifications'"></b></div>
+        </div>
+        <a class="btn lime" href="/account.html">Change password</a>
+      </article>
+
+      <!-- Notifications -->
+      <article class="card span-7 rise">
+        <div class="card-head"><h3>Latest notifications</h3><a href="/notifications.html">View all</a></div>
+        <template x-for="n in notifications" :key="n.id">
+          <a class="list-item" :class="!n.is_read && 'unread'" :href="n.link || '/notifications.html'" @click="markRead(n)">
+            <span class="badge-icon" :style="!n.is_read && 'background:var(--orange-soft);color:var(--orange)'">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>
+            </span>
+            <span class="grow"><strong x-text="n.title"></strong><span x-text="n.body"></span></span>
+            <span class="chip" x-text="fmt.ago(n.created_at)"></span>
+          </a>
+        </template>
+        <div class="empty" x-show="loaded && !notifications.length"><b>You're all caught up</b>New notifications will show up here.</div>
+      </article>
+
+      <!-- Administrator metrics -->
+      <template x-if="$store.session.has('admin')">
+        <article class="card metric span-4 rise">
+          <div class="card-head"><h3>People with access</h3><a href="/admin/users.html">Manage</a></div>
+          <div class="stat num" x-text="stats.users ?? '—'"></div>
+          <small>user accounts in total</small>
+        </article>
+      </template>
+      <template x-if="$store.session.has('admin')">
+        <article class="card metric span-4 rise">
+          <div class="card-head"><h3>Sign-ins today</h3><a href="/admin/audit.html?action=auth.login">Details</a></div>
+          <div class="stat num" x-text="stats.logins ?? '—'"></div>
+          <small>successful sign-ins since midnight</small>
+        </article>
+      </template>
+      <template x-if="$store.session.has('admin')">
+        <article class="card metric span-4 rise" :class="stats.failed > 0 && 'alert'">
+          <div class="card-head"><h3>Failed sign-ins today</h3><a href="/admin/audit.html?action=auth.login_failed">Review</a></div>
+          <div class="stat num" x-text="stats.failed ?? '—'"></div>
+          <small x-text="stats.failed > 0 ? 'worth a quick look' : 'nothing unusual'"></small>
+        </article>
+      </template>
+
+      <!-- Placeholder for upcoming modules -->
+      <template x-if="!$store.session.has('admin')">
+        <article class="card blue soon span-12 rise">
+          <h3>Your workspace is almost ready</h3>
+          <p>Time off, attendance, payslips and your documents will appear here as soon as your HR team sets up your profile.</p>
+        </article>
+      </template>
+    </section>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script>
+  function homePage() {
+    const hour = new Date().getHours();
+    return {
+      user: { full_name: '', email: '', roles: [] },
+      notifications: [],
+      loaded: false,
+      stats: {},
+      today: new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
+      partOfDay: hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening',
+      get firstName() { return (this.user.full_name || '').split(' ')[0]; },
+      async init() {
+        this.user = await window.session;
+        const page = await api.get('/api/notifications', { size: 4 });
+        this.notifications = page.items;
+        this.loaded = true;
+        if (this.user.roles.includes('admin')) this.loadStats();
+      },
+      async loadStats() {
+        const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+        const since = midnight.toISOString();
+        const [users, logins, failed] = await Promise.all([
+          api.get('/api/users', { size: 1 }),
+          api.get('/api/audit', { action: 'auth.login', date_from: since, size: 1 }),
+          api.get('/api/audit', { action: 'auth.login_failed', date_from: since, size: 1 }),
+        ]);
+        // "auth.login" is a prefix filter, so it also matches failed sign-ins.
+        this.stats = { users: users.total, logins: logins.total - failed.total, failed: failed.total };
+      },
+      async markRead(n) {
+        if (n.is_read) return;
+        try { await api.post(`/api/notifications/${n.id}/read`); } catch { /* opening the link matters more */ }
+      },
+    };
+  }
+</script>
+</body>
+</html>

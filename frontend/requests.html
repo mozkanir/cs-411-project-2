@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR requests · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .req-list { display: grid; }
+    .req { display: grid; grid-template-columns: 1fr auto; gap: 6px 18px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+    .req:last-child { border-bottom: 0; }
+    .req h4 { margin: 0; font-size: 14.5px; font-weight: 650; }
+    .req .meta { font-size: 12.5px; color: var(--ink-3); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .req .details { font-size: 13px; color: var(--ink-2); grid-column: 1; white-space: pre-line; }
+    .req .answer { grid-column: 1 / -1; font-size: 13px; background: var(--bg); border-radius: var(--r-sm); padding: 10px 12px; }
+    .req .answer b { font-weight: 600; }
+    .req .side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; grid-row: 1 / span 2; grid-column: 2; }
+    .req .buttons { display: flex; gap: 6px; }
+  </style>
+</head>
+<body data-page="requests" data-roles="employee,hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="requestsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="tab === 'inbox' ? 'Company' : 'Self-service'"></div><h1>HR requests</h1></div>
+      <div class="actions">
+        <div class="seg-tabs" x-show="isHR">
+          <button :class="tab === 'mine' && 'on'" @click="switchTab('mine')">My requests</button>
+          <button :class="tab === 'inbox' && 'on'" @click="switchTab('inbox')">Inbox</button>
+        </div>
+        <button class="btn" x-show="tab === 'mine'" @click="openNew()">New request</button>
+      </div>
+    </div>
+
+    <article class="card flush rise">
+      <div class="toolbar">
+        <select class="input" x-model="status" @change="reload()">
+          <option value="active">Open and in progress</option>
+          <option value="completed">Completed</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="">All requests</option>
+        </select>
+        <span class="muted" style="font-size:13px" x-text="`${total} ${total === 1 ? 'request' : 'requests'}`"></span>
+      </div>
+      <div class="req-list">
+        <template x-for="r in requests" :key="r.id">
+          <div class="req">
+            <div>
+              <h4 x-text="r.subject"></h4>
+              <div class="meta">
+                <span class="chip" x-text="LABELS.requestCategory[r.category]"></span>
+                <span x-show="tab === 'inbox'" x-text="`${r.employee_name} · ${r.employee_no}`"></span>
+                <span x-text="`sent ${fmt.ago(r.created_at)}`"></span>
+              </div>
+            </div>
+            <div class="details" x-show="r.details" x-text="r.details"></div>
+            <div class="side">
+              <span class="chip" :class="REQUEST_CHIP[r.status]" x-text="LABELS.requestStatus[r.status]"></span>
+              <div class="buttons">
+                <a class="btn light sm" x-show="r.can_handle && r.category === 'attendance_correction'" :href="attendanceLink(r)" target="_blank">Open attendance</a>
+                <button class="btn light sm" x-show="r.can_handle && r.status === 'open'" @click="start(r)">Start</button>
+                <button class="btn sm" x-show="r.can_handle" @click="openResolve(r, true)">Complete</button>
+                <button class="btn danger sm" x-show="r.can_handle" @click="openResolve(r, false)">Reject</button>
+                <button class="btn light sm" x-show="r.can_cancel" @click="cancel(r)">Cancel</button>
+              </div>
+            </div>
+            <div class="answer" x-show="r.handled_by_name">
+              <b x-text="r.status === 'in_progress' ? `${r.handled_by_name} is working on it` : `${LABELS.requestStatus[r.status]} by ${r.handled_by_name}`"></b>
+              <span x-show="r.handled_at" x-text="`, ${fmt.ago(r.handled_at)}`"></span><span x-show="r.response" x-text="`: ${r.response}`"></span>
+            </div>
+          </div>
+        </template>
+      </div>
+      <div class="empty" x-show="loaded && !requests.length">
+        <b x-text="tab === 'inbox' ? 'Inbox is clear' : 'No requests'"></b>
+        <span x-text="tab === 'inbox' ? 'New requests from employees appear here.' : 'Ask HR for a certificate, a document update or anything else.'"></span>
+      </div>
+      <div class="pager" x-show="total > size">
+        <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+        <div class="actions">
+          <button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+          <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- New request -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'new'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="submit" novalidate>
+        <h2>New HR request</h2>
+        <p class="sub">HR is notified, and you can follow the status here.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Type</label>
+          <select class="input" x-model="form.category">
+            <template x-for="(label, key) in LABELS.requestCategory" :key="key"><option :value="key" x-text="label"></option></template>
+          </select>
+        </div>
+        <template x-if="form.category === 'attendance_correction'">
+          <div>
+            <div class="field"><label>Day</label><input class="input" type="date" x-model="form.work_date" :max="hr.today()"></div>
+            <div class="grid-2">
+              <div class="field"><label>Correct check-in</label><input class="input" type="time" x-model="form.check_in"></div>
+              <div class="field"><label>Correct check-out</label><input class="input" type="time" x-model="form.check_out"></div>
+            </div>
+          </div>
+        </template>
+        <div class="field" x-show="form.category !== 'attendance_correction'"><label>Subject</label><input class="input" x-model="form.subject" placeholder="Employment certificate for a visa application"></div>
+        <div class="field">
+          <label x-text="form.category === 'attendance_correction' ? 'What happened?' : 'Details'"></label>
+          <textarea class="input" rows="3" x-model="form.details" :placeholder="form.category === 'attendance_correction' ? 'I forgot to check out.' : ''"></textarea>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Send to HR</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Complete / reject -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'resolve'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="resolve" novalidate>
+        <h2 x-text="form.complete ? 'Complete request' : 'Reject request'"></h2>
+        <p class="sub" x-text="selected && `${selected.employee_name}: ${selected.subject}`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field">
+          <label>Message to the employee <span class="muted" x-show="form.complete">(optional)</span></label>
+          <textarea class="input" rows="3" x-model="form.response" :placeholder="form.complete ? 'The certificate is in your documents.' : 'Why the request cannot be done'"></textarea>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :class="!form.complete && 'danger'" :disabled="busy" x-text="form.complete ? 'Complete' : 'Reject'"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function requestsPage() {
+    return {
+      hr, LABELS, REQUEST_CHIP,
+      tab: 'mine', isHR: false, requests: [], total: 0, page: 1, size: 20, status: 'active', loaded: false,
+      modal: null, selected: null, form: {}, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        const session = Alpine.store('session');
+        this.isHR = session.has('hr');
+        if (!session.has('employee')) this.tab = 'inbox';
+        if (this.isHR && location.hash === '#inbox') this.tab = 'inbox';
+        await this.load();
+        if (location.hash === '#new' && this.tab === 'mine') this.openNew();
+      },
+      switchTab(tab) {
+        this.tab = tab;
+        history.replaceState(null, '', tab === 'inbox' ? '#inbox' : location.pathname);
+        this.reload();
+      },
+      async load() {
+        const data = await api.get('/api/hr-requests', { status: this.status || undefined, mine: this.tab === 'mine', page: this.page, size: this.size });
+        this.requests = data.items;
+        this.total = data.total;
+        this.loaded = true;
+      },
+      reload() { this.page = 1; this.load(); },
+
+      async run(action, success) {
+        this.error = '';
+        this.busy = true;
+        try {
+          await action();
+          Alpine.store('toast').show(success);
+          return true;
+        } catch (err) {
+          if (this.modal) this.error = err.message; else Alpine.store('toast').error(err);
+        } finally {
+          this.busy = false;
+        }
+      },
+
+      openNew() {
+        this.error = '';
+        this.form = { category: 'employment_certificate', subject: '', details: '', work_date: '', check_in: '', check_out: '' };
+        this.modal = 'new';
+      },
+      /** An attendance correction carries the day and the correct times in the request text. */
+      requestBody() {
+        const f = this.form;
+        if (f.category !== 'attendance_correction') return { category: f.category, subject: f.subject, details: f.details || null };
+        if (!f.work_date || !f.check_in) throw new Error('Enter the day and at least the correct check-in time.');
+        const lines = [`Day: ${f.work_date}`, `Check-in: ${f.check_in}`, `Check-out: ${f.check_out || 'not recorded'}`];
+        if (f.details) lines.push('', f.details);
+        return { category: f.category, subject: `Attendance correction for ${fmt.date(f.work_date)}`, details: lines.join('\n') };
+      },
+      attendanceLink(r) {
+        const day = (r.details || '').match(/^Day: (\d{4}-\d{2})/);
+        return `/leave.html?employee=${r.employee_id}${day ? `&month=${day[1]}` : ''}#attendance`;
+      },
+      async submit() {
+        const done = await this.run(() => api.post('/api/hr-requests', this.requestBody()), 'Request sent to HR');
+        if (done) { this.modal = null; this.status = 'active'; this.reload(); }
+      },
+      async cancel(r) {
+        if (await this.run(() => api.post(`/api/hr-requests/${r.id}/cancel`), 'Request cancelled')) this.load();
+      },
+      async start(r) {
+        if (await this.run(() => api.post(`/api/hr-requests/${r.id}/start`), 'Marked as in progress')) this.load();
+      },
+      openResolve(r, complete) {
+        this.error = '';
+        this.selected = r;
+        this.form = { complete, response: '' };
+        this.modal = 'resolve';
+      },
+      async resolve() {
+        const verb = this.form.complete ? 'complete' : 'reject';
+        const done = await this.run(() => api.post(`/api/hr-requests/${this.selected.id}/${verb}`, { response: this.form.response || null }),
+          this.form.complete ? 'Request completed' : 'Request rejected');
+        if (done) { this.modal = null; this.load(); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

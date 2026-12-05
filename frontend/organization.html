@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organization · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    /* Organization chart: nested lists drawn as a top-down tree. */
+    .chart-wrap { overflow-x: auto; padding: 8px 4px 18px; }
+    .org, .org ul { display: flex; justify-content: center; margin: 0; padding: 0; }
+    .chart-wrap > .org { width: max-content; min-width: 100%; }
+    .org ul { padding-top: 22px; position: relative; }
+    .org li { list-style: none; position: relative; padding: 22px 7px 0; display: flex; flex-direction: column; align-items: center; }
+    .org > li { padding-top: 0; }
+    .org li::before, .org li::after { content: ""; position: absolute; top: 0; width: 50%; height: 22px; border-top: 1.5px solid var(--line-2); }
+    .org li::before { right: 50%; }
+    .org li::after { left: 50%; border-left: 1.5px solid var(--line-2); }
+    .org li:only-child::before, .org li:only-child::after { display: none; }
+    .org li:only-child { padding-top: 0; }
+    .org li:first-child::before, .org li:last-child::after { border: 0; }
+    .org li:last-child::before { border-right: 1.5px solid var(--line-2); border-radius: 0 10px 0 0; }
+    .org li:first-child::after { border-radius: 10px 0 0 0; }
+    .org > li::before, .org > li::after { display: none; }
+    .org ul::before { content: ""; position: absolute; top: 0; left: 50%; height: 22px; border-left: 1.5px solid var(--line-2); }
+
+    .node {
+      border: 0; text-align: left; min-width: 168px; max-width: 220px; padding: 12px 14px; border-radius: var(--r-md);
+      background: var(--surface); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s ease, transform .15s ease;
+      font: inherit; color: inherit; cursor: pointer;
+    }
+    .node:hover { box-shadow: 0 0 0 1px var(--line-2), 0 6px 18px #0e0f120d; transform: translateY(-1px); }
+    .node.on { background: var(--dark); color: #fff; box-shadow: none; }
+    .node .code { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--ink-3); }
+    .node.on .code, .node.on .meta { color: #9aa0ab; }
+    .node b { display: block; font-size: 14px; font-weight: 700; margin: 2px 0 6px; letter-spacing: -0.01em; }
+    .node .meta { font-size: 12px; color: var(--ink-3); display: flex; gap: 10px; }
+    .node.person { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 190px; }
+    .node.person .avatar { width: 34px; height: 34px; font-size: 12px; }
+    .node.person small { display: block; font-size: 12px; color: var(--ink-3); line-height: 1.35; }
+    .node.person b { margin: 0; }
+    .node .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); display: inline-block; margin-right: 5px; }
+
+    .kv { display: grid; grid-template-columns: 110px 1fr; gap: 8px 14px; font-size: 13.5px; margin: 0; }
+    .kv dt { color: var(--ink-3); }
+    .kv dd { margin: 0; font-weight: 500; }
+    .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+
+    .bar { height: 8px; border-radius: 99px; background: var(--bg); overflow: hidden; min-width: 120px; }
+    .bar i { display: block; height: 100%; background: var(--blue); border-radius: inherit; }
+    .vacancy { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .vacancy:last-child { border-bottom: 0; }
+    .vacancy b { display: block; font-weight: 600; }
+    .vacancy small { color: var(--ink-3); }
+    @media (max-width: 1100px) { .org-grid > * { grid-column: span 12; } }
+  </style>
+</head>
+<body data-page="organization" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="organizationPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Company</div><h1>Organization</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'structure' && 'on'" @click="tab = 'structure'">Departments</button>
+          <button :class="tab === 'people' && 'on'" @click="tab = 'people'; loadPeople()">People</button>
+          <button :class="tab === 'headcount' && 'on'" @click="tab = 'headcount'; loadHeadcount()" x-show="canSeeHeadcount">Headcount</button>
+        </div>
+        <button class="btn" x-show="isHR && tab === 'structure'" @click="openDepartment()">Add department</button>
+      </div>
+    </div>
+
+    <!-- ===== Structure ===== -->
+    <section class="bento org-grid" x-show="tab === 'structure'">
+      <article class="card span-12 rise">
+        <div class="card-head">
+          <h3>Organization chart</h3>
+          <span class="muted" style="font-size:12.5px" x-text="`${departments.length} departments · ${positionsTotal} positions`"></span>
+        </div>
+        <div class="chart-wrap" x-show="tree.length" x-html="chartHtml()" @click="pickNode($event)"></div>
+        <div class="empty" x-show="loaded && !tree.length">
+          <b>No departments yet</b>
+          <span x-text="isHR ? 'Start with the top of your company, then add departments under it.' : 'HR has not set up the organization yet.'"></span>
+          <div style="margin-top:14px" x-show="isHR"><button class="btn" @click="openDepartment()">Create the first department</button></div>
+        </div>
+      </article>
+
+      <template x-if="selected">
+        <article class="card span-4 rise">
+          <div class="card-head"><h3>Department</h3><span class="chip" x-text="selected.code"></span></div>
+          <div style="font-size:22px;font-weight:800;letter-spacing:-0.03em;margin-bottom:14px" x-text="selected.name"></div>
+          <dl class="kv">
+            <dt>Reports to</dt><dd x-text="nameOf(selected.parent_id) || 'Top level'"></dd>
+            <dt>Sub-departments</dt><dd x-text="childCount(selected.id)"></dd>
+            <dt>Planned</dt><dd x-text="plannedOf(selected.id)"></dd>
+            <dt>Description</dt><dd x-text="selected.description || '—'"></dd>
+          </dl>
+          <div class="detail-actions" x-show="isHR">
+            <button class="btn light sm" @click="openDepartment(selected)">Edit</button>
+            <button class="btn light sm" @click="openDepartment(null, selected.id)">Add sub-department</button>
+            <button class="btn danger sm" @click="deleteDepartment(selected)">Delete</button>
+          </div>
+        </article>
+      </template>
+
+      <template x-if="selected">
+        <article class="card flush span-8 rise">
+          <div class="card-head" style="padding:22px 22px 0">
+            <h3 x-text="`Positions in ${selected.name}`"></h3>
+            <button class="btn sm" x-show="isHR" @click="openPosition()">Add position</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Title</th><th>Grade</th><th class="num">Planned</th><th class="num">Filled</th><th>Status</th><th x-show="isHR"></th></tr></thead>
+              <tbody>
+                <template x-for="p in positions" :key="p.id">
+                  <tr>
+                    <td><b style="font-weight:600" x-text="p.title"></b><div class="muted" style="font-size:12.5px" x-show="p.description" x-text="p.description"></div></td>
+                    <td class="muted" x-text="p.grade || '—'"></td>
+                    <td class="num" x-text="p.planned_headcount"></td>
+                    <td class="num" x-text="p.actual_headcount"></td>
+                    <td><span class="chip" :class="p.vacant ? 'orange' : 'green'" x-text="p.vacant ? `${p.vacant} open` : 'Filled'"></span></td>
+                    <td class="right" x-show="isHR">
+                      <button class="btn light sm" @click="openPosition(p)">Edit</button>
+                      <button class="btn danger sm" @click="deletePosition(p)">Delete</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!positions.length"><b>No positions</b>
+              <span x-text="isHR ? 'Add the roles this department plans to have.' : 'This department has no positions yet.'"></span></div>
+          </div>
+        </article>
+      </template>
+    </section>
+
+    <!-- ===== People: reporting lines (FR-CORE-05) ===== -->
+    <section x-show="tab === 'people'" x-cloak>
+      <article class="card rise">
+        <div class="card-head">
+          <h3>Reporting lines</h3>
+          <span class="muted" style="font-size:12.5px" x-text="`${peopleCount} people`"></span>
+        </div>
+        <div class="chart-wrap" x-show="people.length" x-html="peopleHtml()"></div>
+        <div class="empty" x-show="peopleLoaded && !people.length"><b>No employees yet</b>People appear here once HR hires them.</div>
+      </article>
+    </section>
+
+    <!-- ===== Headcount (HR, executives) ===== -->
+    <section class="bento" x-show="tab === 'headcount'" x-cloak>
+      <article class="card dark span-4 rise">
+        <div class="card-head"><h3>Planned headcount</h3></div>
+        <div class="stat" x-text="report.planned"></div>
+        <div class="muted" style="margin-top:8px">Seats across all positions</div>
+      </article>
+      <article class="card span-4 rise">
+        <div class="card-head"><h3>Filled</h3></div>
+        <div class="stat" x-text="report.actual"></div>
+        <div class="muted" style="margin-top:8px" x-text="`${fillRate(report.actual, report.planned)}% of plan`"></div>
+      </article>
+      <article class="card blue span-4 rise">
+        <div class="card-head"><h3>Open seats</h3></div>
+        <div class="stat" x-text="report.vacant"></div>
+        <div style="margin-top:8px;opacity:.8" x-text="`${report.vacancies.length} positions hiring`"></div>
+      </article>
+
+      <article class="card flush span-7 rise">
+        <div class="card-head" style="padding:22px 22px 0"><h3>By department</h3></div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Department</th><th class="num">Planned</th><th class="num">Filled</th><th>Fill rate</th></tr></thead>
+            <tbody>
+              <template x-for="d in report.departments" :key="d.department_id">
+                <tr>
+                  <td><b style="font-weight:600" x-text="d.name"></b> <span class="muted" style="font-size:12px" x-text="d.code"></span></td>
+                  <td class="num" x-text="d.planned"></td>
+                  <td class="num" x-text="d.actual"></td>
+                  <td><div class="bar" :title="`${fillRate(d.actual, d.planned)}%`"><i :style="`width:${fillRate(d.actual, d.planned)}%`"></i></div></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="empty" x-show="!report.departments.length"><b>No departments yet</b></div>
+        </div>
+      </article>
+
+      <article class="card span-5 rise">
+        <div class="card-head"><h3>Open positions</h3></div>
+        <template x-for="v in report.vacancies" :key="v.id">
+          <div class="vacancy">
+            <div><b x-text="v.title"></b><small x-text="v.department_name + (v.grade ? ` · ${v.grade}` : '')"></small></div>
+            <span class="chip orange" x-text="`${v.vacant} open`"></span>
+          </div>
+        </template>
+        <div class="empty" x-show="!report.vacancies.length"><b>Every seat is filled</b></div>
+      </article>
+    </section>
+
+    <!-- Department form -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'department'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveDepartment" novalidate>
+        <h2 x-text="form.id ? 'Edit department' : 'Add a department'"></h2>
+        <p class="sub">Departments form the company hierarchy. Codes are short and unique, like ENG or HR.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="Engineering"></div>
+          <div class="field"><label>Code</label><input class="input" x-model="form.code" placeholder="ENG" style="text-transform:uppercase"></div>
+        </div>
+        <div class="field">
+          <label>Reports to</label>
+          <select class="input" x-model="form.parent_id">
+            <option value="">Top level (no parent)</option>
+            <template x-for="d in parentOptions()" :key="d.id"><option :value="d.id" x-text="d.label" :selected="String(d.id) === String(form.parent_id)"></option></template>
+          </select>
+        </div>
+        <div class="field"><label>Description <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.description"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="form.id ? 'Save changes' : 'Add department'"></button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Position form -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'position'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="savePosition" novalidate>
+        <h2 x-text="form.id ? 'Edit position' : 'Add a position'"></h2>
+        <p class="sub">A position is a role in a department with a planned number of people.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Title</label><input class="input" x-model="form.title" placeholder="Backend Engineer"></div>
+        <div class="field">
+          <label>Department</label>
+          <select class="input" x-model="form.department_id">
+            <template x-for="d in parentOptions(true)" :key="d.id"><option :value="d.id" x-text="d.label" :selected="String(d.id) === String(form.department_id)"></option></template>
+          </select>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Grade <span class="muted">(optional)</span></label><input class="input" x-model="form.grade" placeholder="L3"></div>
+          <div class="field"><label>Planned headcount</label><input class="input" type="number" min="1" x-model.number="form.planned_headcount"></div>
+        </div>
+        <div class="field"><label>Description <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.description"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="form.id ? 'Save changes' : 'Add position'"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script>
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function organizationPage() {
+    return {
+      tab: 'structure', loaded: false, isHR: false, canSeeHeadcount: false,
+      tree: [], departments: [], positions: [], positionsTotal: 0, selectedId: null,
+      report: { planned: 0, actual: 0, vacant: 0, departments: [], vacancies: [] },
+      people: [], peopleLoaded: false, peopleCount: 0, canOpenProfiles: false,
+      modal: null, form: {}, busy: false, error: '',
+
+      get selected() { return this.departments.find((d) => d.id === this.selectedId) || null; },
+
+      async init() {
+        await window.session;
+        const session = Alpine.store('session');
+        this.isHR = session.has('hr');
+        this.canSeeHeadcount = session.has('hr', 'executive');
+        this.canOpenProfiles = session.has('hr', 'payroll');
+        await this.load();
+      },
+      async load() {
+        const [tree, departments, positions] = await Promise.all([
+          api.get('/api/departments/tree'), api.get('/api/departments'), api.get('/api/positions'),
+        ]);
+        this.tree = tree;
+        this.departments = departments;
+        this.positionsTotal = positions.length;
+        if (!this.selected) this.selectedId = tree.length ? tree[0].id : null;
+        await this.loadPositions();
+        this.loaded = true;
+        if (this.tab === 'headcount') this.loadHeadcount();
+      },
+      async loadPositions() {
+        this.positions = this.selectedId ? await api.get('/api/positions', { department_id: this.selectedId }) : [];
+      },
+      async loadHeadcount() {
+        this.report = await api.get('/api/organization/headcount');
+      },
+
+      async loadPeople() {
+        this.people = await api.get('/api/employees/org-chart');
+        const count = (nodes) => nodes.reduce((n, p) => n + 1 + count(p.reports), 0);
+        this.peopleCount = count(this.people);
+        this.peopleLoaded = true;
+      },
+      peopleHtml() {
+        const tag = this.canOpenProfiles ? 'a' : 'div';
+        const render = (nodes) => nodes.map((p) => `
+          <li>
+            <${tag} class="node person" ${this.canOpenProfiles ? `href="/employee.html?id=${p.id}"` : ''}>
+              <span class="avatar" style="background:${fmt.tint(p.full_name)}">${esc(fmt.initials(p.full_name))}</span>
+              <span><b>${esc(p.full_name)}</b><small>${esc(p.position_title)}<br>${esc(p.department_name)}</small></span>
+            </${tag}>
+            ${p.reports.length ? `<ul>${render(p.reports)}</ul>` : ''}
+          </li>`).join('');
+        return `<ul class="org">${render(this.people)}</ul>`;
+      },
+
+      // ----- chart -----
+      flatNodes() {
+        const out = [];
+        const walk = (nodes, depth) => nodes.forEach((n) => { out.push({ ...n, depth }); walk(n.children, depth + 1); });
+        walk(this.tree, 0);
+        return out;
+      },
+      chartHtml() {
+        const render = (nodes) => nodes.map((n) => `
+          <li>
+            <button type="button" class="node ${n.id === this.selectedId ? 'on' : ''}" data-id="${n.id}">
+              <span class="code">${esc(n.code)}</span>
+              <b>${esc(n.name)}</b>
+              <span class="meta"><span><span class="dot"></span>${n.position_count} ${n.position_count === 1 ? 'position' : 'positions'}</span><span>${n.actual_headcount}/${n.planned_headcount} seats</span></span>
+            </button>
+            ${n.children.length ? `<ul>${render(n.children)}</ul>` : ''}
+          </li>`).join('');
+        return `<ul class="org">${render(this.tree)}</ul>`;
+      },
+      async pickNode(event) {
+        const node = event.target.closest('[data-id]');
+        if (!node) return;
+        this.selectedId = Number(node.dataset.id);
+        await this.loadPositions();
+      },
+      nameOf(id) { const d = this.departments.find((x) => x.id === id); return d ? d.name : ''; },
+      childCount(id) { return this.departments.filter((d) => d.parent_id === id).length; },
+      plannedOf(id) { const n = this.flatNodes().find((x) => x.id === id); return n ? `${n.planned_headcount} seats in ${n.position_count} positions` : '—'; },
+      fillRate(actual, planned) { return planned ? Math.round((actual / planned) * 100) : 0; },
+      parentOptions(all = false) {
+        // A department cannot report to itself or to one of its sub-departments.
+        const blocked = new Set();
+        if (!all && this.form.id) {
+          const collect = (id) => { blocked.add(id); this.departments.filter((d) => d.parent_id === id).forEach((d) => collect(d.id)); };
+          collect(this.form.id);
+        }
+        return this.flatNodes().filter((n) => !blocked.has(n.id))
+          .map((n) => ({ id: n.id, label: `${' '.repeat(n.depth)}${n.name} (${n.code})` }));
+      },
+
+      // ----- actions -----
+      async run(action, success) {
+        this.error = '';
+        this.busy = true;
+        try {
+          const result = await action();
+          Alpine.store('toast').show(success);
+          return result ?? true;
+        } catch (err) {
+          if (this.modal) this.error = err.message; else Alpine.store('toast').error(err);
+        } finally {
+          this.busy = false;
+        }
+      },
+      openDepartment(department = null, parentId = null) {
+        this.error = '';
+        this.form = department
+          ? { id: department.id, name: department.name, code: department.code, description: department.description || '', parent_id: department.parent_id ?? '' }
+          : { name: '', code: '', description: '', parent_id: parentId ?? '' };
+        this.modal = 'department';
+      },
+      async saveDepartment() {
+        const body = {
+          name: this.form.name, code: this.form.code, description: this.form.description || null,
+          parent_id: this.form.parent_id === '' ? null : Number(this.form.parent_id),
+        };
+        const saved = await this.run(() => (this.form.id
+          ? api.patch(`/api/departments/${this.form.id}`, body)
+          : api.post('/api/departments', body)), this.form.id ? 'Department updated' : `${body.name} was added`);
+        if (saved) { this.modal = null; this.selectedId = saved.id; await this.load(); }
+      },
+      async deleteDepartment(department) {
+        if (!confirm(`Delete the department "${department.name}"?`)) return;
+        const done = await this.run(() => api.delete(`/api/departments/${department.id}`), 'Department deleted');
+        if (done) { this.selectedId = department.parent_id; await this.load(); }
+      },
+      openPosition(position = null) {
+        this.error = '';
+        this.form = position
+          ? { id: position.id, title: position.title, department_id: position.department_id, grade: position.grade || '', planned_headcount: position.planned_headcount, description: position.description || '' }
+          : { title: '', department_id: this.selectedId, grade: '', planned_headcount: 1, description: '' };
+        this.modal = 'position';
+      },
+      async savePosition() {
+        const body = {
+          title: this.form.title, department_id: Number(this.form.department_id), grade: this.form.grade || null,
+          planned_headcount: this.form.planned_headcount, description: this.form.description || null,
+        };
+        const saved = await this.run(() => (this.form.id
+          ? api.patch(`/api/positions/${this.form.id}`, body)
+          : api.post('/api/positions', body)), this.form.id ? 'Position updated' : `${body.title} was added`);
+        if (saved) { this.modal = null; await this.load(); }
+      },
+      async deletePosition(position) {
+        if (!confirm(`Delete the position "${position.title}"?`)) return;
+        const done = await this.run(() => api.delete(`/api/positions/${position.id}`), 'Position deleted');
+        if (done) await this.load();
+      },
+    };
+  }
+</script>
+</body>
+</html>

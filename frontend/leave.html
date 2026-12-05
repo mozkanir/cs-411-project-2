@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leave &amp; attendance · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .req-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .month-nav { display: flex; align-items: center; gap: 6px; }
+    .month-nav b { min-width: 130px; text-align: center; font-size: 13.5px; }
+    .totals { display: flex; gap: 22px; padding: 0 22px 16px; font-size: 13px; color: var(--ink-3); flex-wrap: wrap; }
+    .totals b { color: var(--ink); }
+    .person-bar { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .person-bar .picker { flex: 1; min-width: 240px; max-width: 380px; }
+    .reason { color: var(--ink-3); font-size: 12.5px; max-width: 260px; }
+  </style>
+</head>
+<body data-page="leave" data-roles="manager,hr,payroll">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="leavePage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="isHR || isPayroll ? 'Company' : 'Your team'"></div><h1>Leave &amp; attendance</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'requests' && 'on'" @click="tab = 'requests'">Leave requests</button>
+          <button :class="tab === 'attendance' && 'on'" @click="tab = 'attendance'">Attendance</button>
+          <button :class="tab === 'types' && 'on'" @click="tab = 'types'; loadTypes()" x-show="isHR">Leave types</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Requests ===== -->
+    <article class="card flush rise" x-show="tab === 'requests'">
+      <div class="toolbar">
+        <select class="input" x-model="status" @change="reload()">
+          <option value="pending">Waiting for a decision</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="">All requests</option>
+        </select>
+        <span class="muted" style="font-size:13px" x-text="`${total} ${total === 1 ? 'request' : 'requests'}`"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Person</th><th>Leave</th><th>Dates</th><th class="num">Days</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="r in requests" :key="r.id">
+              <tr>
+                <td><div class="person">
+                  <span class="avatar sm" :style="{ background: fmt.tint(r.employee_name) }" x-text="fmt.initials(r.employee_name)"></span>
+                  <div><b x-text="r.employee_name"></b><small x-text="`asked ${fmt.ago(r.created_at)}`"></small></div>
+                </div></td>
+                <td><span x-text="r.leave_type_name"></span><div class="reason" x-show="r.reason" x-text="r.reason"></div></td>
+                <td class="num" x-text="hr.dateRange(r.start_date, r.end_date)"></td>
+                <td class="num" x-text="r.days"></td>
+                <td>
+                  <span class="chip" :class="LEAVE_CHIP[r.status]" x-text="LABELS.leaveStatus[r.status]"></span>
+                  <div class="reason" x-show="r.decided_by_name" x-text="`by ${r.decided_by_name}${r.decision_note ? ': ' + r.decision_note : ''}`"></div>
+                </td>
+                <td><div class="req-actions" x-show="r.can_decide">
+                  <button class="btn sm" @click="openDecision(r, true)">Approve</button>
+                  <button class="btn danger sm" @click="openDecision(r, false)">Reject</button>
+                </div></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="loaded && !requests.length">
+          <b x-text="status === 'pending' ? 'Nothing waiting for you' : 'No requests'"></b>
+          <span x-show="status === 'pending'">New requests from your team will appear here.</span>
+        </div>
+      </div>
+      <div class="pager" x-show="total > size">
+        <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+        <div class="actions">
+          <button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+          <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- ===== Attendance ===== -->
+    <article class="card flush rise" x-show="tab === 'attendance'" x-cloak>
+      <div class="person-bar">
+        <div class="picked" x-show="picked" style="flex:1;max-width:380px"><span x-text="picked?.full_name"></span><button type="button" class="link-btn" @click="pick(null); report = null">Change</button></div>
+        <div class="picker" x-show="!picked" @click.outside="pickerOpen = false">
+          <input class="input" placeholder="Search for a person" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" @focus="pickerOpen = true">
+          <div class="picker-menu" x-show="pickerOpen && pickerResults.length">
+            <template x-for="p in pickerResults" :key="p.id">
+              <button type="button" @click="pick(p); loadReport()">
+                <span class="avatar sm" :style="{ background: fmt.tint(p.full_name) }" x-text="fmt.initials(p.full_name)"></span>
+                <span><span x-text="p.full_name"></span><small x-text="`${p.position_title} · ${p.department_name}`"></small></span>
+              </button>
+            </template>
+            <div class="picker-more" x-show="pickerMore" x-text="`${pickerMore} more — type more of the name to narrow down`"></div>
+          </div>
+        </div>
+        <div class="month-nav" style="margin-left:auto">
+          <button class="btn light sm" @click="shiftMonth(-1)">‹</button>
+          <b x-text="hr.monthName(year, month)"></b>
+          <button class="btn light sm" @click="shiftMonth(1)">›</button>
+        </div>
+      </div>
+      <template x-if="report">
+        <div>
+          <div class="totals" style="padding-top:16px">
+            <span>Days <b x-text="report.days_present"></b></span>
+            <span>Worked <b x-text="hr.hours(report.worked_hours)"></b></span>
+            <span>Overtime <b x-text="hr.hours(report.overtime_hours)"></b></span>
+            <span x-text="`Standard day: ${report.standard_hours_per_day}h`"></span>
+            <button class="btn light sm" style="margin-left:auto" x-show="isHR" @click="openCorrection()">Add or fix a day</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Day</th><th>In</th><th>Out</th><th class="num">Worked</th><th class="num">Overtime</th><th>Note</th><th x-show="isHR"></th></tr></thead>
+              <tbody>
+                <template x-for="d in report.days" :key="d.id">
+                  <tr>
+                    <td x-text="fmt.date(d.work_date)"></td>
+                    <td class="num" x-text="hr.time(d.check_in)"></td>
+                    <td class="num" x-text="hr.time(d.check_out)"></td>
+                    <td class="num" x-text="hr.hours(d.worked_hours)"></td>
+                    <td class="num" x-text="d.overtime_hours ? hr.hours(d.overtime_hours) : '—'"></td>
+                    <td class="muted" x-text="d.corrected ? `Corrected: ${d.note}` : ''"></td>
+                    <td class="right" x-show="isHR"><button class="btn light sm" @click="openCorrection(d)">Fix</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!report.days.length"><b>No attendance in this month</b></div>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="!report"><b>Choose a person</b><span x-text="isHR || isPayroll ? 'Search for anyone in the company.' : 'You can see your direct reports.'"></span></div>
+    </article>
+
+    <!-- ===== Leave types (HR) ===== -->
+    <article class="card flush rise" x-show="tab === 'types'" x-cloak>
+      <div class="card-head" style="padding:22px 22px 0">
+        <h3>Leave types</h3>
+        <button class="btn sm" @click="openType()">Add leave type</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Name</th><th>Code</th><th class="num">Days per year</th><th>Pay</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="t in types" :key="t.id">
+              <tr>
+                <td><b style="font-weight:600" x-text="t.name"></b></td>
+                <td><span class="chip" x-text="t.code"></span></td>
+                <td class="num" x-text="t.paid ? t.annual_days : 'No limit'"></td>
+                <td x-text="t.paid ? 'Paid' : 'Unpaid'"></td>
+                <td><span class="chip" :class="t.is_active ? 'green' : ''" x-text="t.is_active ? 'Offered' : 'Retired'"></span></td>
+                <td class="right"><button class="btn light sm" @click="openType(t)">Edit</button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- Decision -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'decision'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="decide" novalidate>
+        <h2 x-text="form.approve ? 'Approve leave' : 'Reject leave'"></h2>
+        <p class="sub" x-text="selected && `${selected.employee_name} · ${selected.leave_type_name} · ${hr.dateRange(selected.start_date, selected.end_date)} (${selected.days} days)`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Note to the employee <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.note"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :class="!form.approve && 'danger'" :disabled="busy" x-text="form.approve ? 'Approve' : 'Reject'"></button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Attendance correction (HR) -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'correction'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveCorrection" novalidate>
+        <h2>Add or fix a day</h2>
+        <p class="sub" x-text="`${picked?.full_name}. The change is recorded in the audit log.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Day</label><input class="input" type="date" x-model="form.work_date" :max="hr.today()" :disabled="form.locked"></div>
+        <div class="grid-2">
+          <div class="field"><label>Checked in</label><input class="input" type="time" x-model="form.check_in"></div>
+          <div class="field"><label>Checked out</label><input class="input" type="time" x-model="form.check_out"></div>
+        </div>
+        <div class="field"><label>Reason</label><input class="input" x-model="form.note" placeholder="Forgot to check out"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Save</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Leave type (HR) -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'type'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveType" novalidate>
+        <h2 x-text="form.id ? 'Edit leave type' : 'Add a leave type'"></h2>
+        <p class="sub">Paid leave is limited by the yearly entitlement. Unpaid leave has no limit and is deducted in payroll.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="Marriage Leave"></div>
+          <div class="field"><label>Code</label><input class="input" x-model="form.code" placeholder="MARRIAGE" :disabled="form.id" style="text-transform:uppercase"></div>
+          <div class="field"><label>Days per year</label><input class="input" type="number" min="0" max="365" x-model.number="form.annual_days"></div>
+          <div class="field"><label>Pay</label>
+            <select class="input" x-model="form.paid"><option value="true">Paid</option><option value="false">Unpaid</option></select>
+          </div>
+        </div>
+        <label class="check" x-show="form.id"><input type="checkbox" x-model="form.is_active"><span>Offered to employees</span></label>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="form.id ? 'Save changes' : 'Add'"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function leavePage() {
+    const now = new Date();
+    return {
+      ...personPicker(),
+      hr, LABELS, LEAVE_CHIP,
+      tab: 'requests', isHR: false, isPayroll: false,
+      requests: [], total: 0, page: 1, size: 20, status: 'pending', loaded: false,
+      report: null, year: now.getFullYear(), month: now.getMonth() + 1,
+      types: [], modal: null, selected: null, form: {}, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        const session = Alpine.store('session');
+        this.isHR = session.has('hr');
+        this.isPayroll = session.has('payroll');
+        const tab = location.hash.slice(1);
+        if (['attendance', 'types'].includes(tab)) this.tab = tab;
+        if (this.tab === 'types') this.loadTypes();
+        await this.load();
+        // Opened from an attendance correction request: show that person's month.
+        const params = new URLSearchParams(location.search);
+        if (params.get('employee')) {
+          this.tab = 'attendance';
+          const [y, m] = (params.get('month') || '').split('-').map(Number);
+          if (y && m) { this.year = y; this.month = m; }
+          try {
+            const person = await api.get(`/api/employees/${params.get('employee')}`);
+            this.pick(person);
+            this.loadReport();
+          } catch (err) { Alpine.store('toast').error(err); }
+        }
+      },
+      async load() {
+        const data = await api.get('/api/leave/requests', { status: this.status, page: this.page, size: this.size });
+        this.requests = data.items;
+        this.total = data.total;
+        this.loaded = true;
+      },
+      reload() { this.page = 1; this.load(); },
+
+      async run(action, success) {
+        this.error = '';
+        this.busy = true;
+        try {
+          const result = await action();
+          Alpine.store('toast').show(success);
+          return result ?? true;
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+
+      // ----- decisions -----
+      openDecision(r, approve) {
+        this.error = '';
+        this.selected = r;
+        this.form = { approve, note: '' };
+        this.modal = 'decision';
+      },
+      async decide() {
+        const verb = this.form.approve ? 'approve' : 'reject';
+        const done = await this.run(() => api.post(`/api/leave/requests/${this.selected.id}/${verb}`, { note: this.form.note || null }),
+          this.form.approve ? 'Leave approved' : 'Leave rejected');
+        if (done) { this.modal = null; this.load(); }
+      },
+
+      // ----- attendance -----
+      async loadReport() {
+        if (!this.picked) return;
+        try {
+          this.report = await api.get(`/api/attendance/employees/${this.picked.id}`, { year: this.year, month: this.month });
+        } catch (err) { this.report = null; Alpine.store('toast').error(err); }
+      },
+      shiftMonth(step) {
+        const d = new Date(this.year, this.month - 1 + step, 1);
+        this.year = d.getFullYear();
+        this.month = d.getMonth() + 1;
+        this.loadReport();
+      },
+      localTime(iso) { return iso ? new Date(iso).toTimeString().slice(0, 5) : ''; },
+      openCorrection(day = null) {
+        this.error = '';
+        this.form = day
+          ? { work_date: day.work_date, check_in: this.localTime(day.check_in), check_out: this.localTime(day.check_out), note: '', locked: true }
+          : { work_date: hr.today(), check_in: '09:00', check_out: '17:00', note: '', locked: false };
+        this.modal = 'correction';
+      },
+      async saveCorrection() {
+        const f = this.form;
+        if (!f.check_in) { this.error = 'Enter the check-in time.'; return; }
+        const toIso = (time) => new Date(`${f.work_date}T${time}`).toISOString();
+        const body = { check_in: toIso(f.check_in), check_out: f.check_out ? toIso(f.check_out) : null, note: f.note };
+        const done = await this.run(() => api.request('PUT', `/api/attendance/employees/${this.picked.id}/${f.work_date}`, body), 'Attendance saved');
+        if (done) { this.modal = null; this.loadReport(); }
+      },
+
+      // ----- leave types -----
+      async loadTypes() { this.types = await api.get('/api/leave/types', { include_inactive: true }); },
+      openType(t = null) {
+        this.error = '';
+        this.form = t
+          ? { id: t.id, name: t.name, code: t.code, annual_days: t.annual_days, paid: String(t.paid), is_active: t.is_active }
+          : { name: '', code: '', annual_days: 0, paid: 'true' };
+        this.modal = 'type';
+      },
+      async saveType() {
+        const f = this.form;
+        const body = { name: f.name, annual_days: f.annual_days, paid: f.paid === 'true' };
+        const done = await this.run(() => (f.id
+          ? api.patch(`/api/leave/types/${f.id}`, { ...body, is_active: f.is_active })
+          : api.post('/api/leave/types', { ...body, code: f.code })), f.id ? 'Leave type updated' : 'Leave type added');
+        if (done) { this.modal = null; this.loadTypes(); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

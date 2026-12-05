@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payroll · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .run-row { cursor: pointer; }
+    .figure { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
+    .figure small { font-size: 13px; font-weight: 600; color: var(--ink-3); margin-left: 4px; letter-spacing: 0; }
+    .card.dark .figure small { color: #9aa0ab; }
+    .run-meta { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+    .card.dark .run-meta { color: #9aa0ab; }
+    .warnings { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); display: grid; gap: 4px; }
+    .person-bar { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .person-bar .picker, .person-bar .picked { flex: 1; min-width: 240px; max-width: 380px; }
+    .back { margin-bottom: 14px; }
+  </style>
+</head>
+<body data-page="payroll" data-roles="payroll">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="payrollPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Pay</div><h1>Payroll</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'runs' && 'on'" @click="tab = 'runs'">Payroll runs</button>
+          <button :class="tab === 'components' && 'on'" @click="tab = 'components'">Salary components</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Runs list ===== -->
+    <article class="card flush rise" x-show="tab === 'runs' && !run">
+      <div class="card-head" style="padding:22px 22px 0">
+        <div><h3>Monthly runs</h3><div class="muted" style="font-size:12.5px;margin-top:4px">A run pays everyone who worked in the month: contract salary, overtime, components, minus unpaid leave.</div></div>
+        <button class="btn sm" @click="openNewRun()">New payroll run</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Month</th><th>Status</th><th class="num">Employees</th><th class="num">Gross</th><th class="num">Net</th><th>Calculated</th></tr></thead>
+          <tbody>
+            <template x-for="r in runs" :key="r.id">
+              <tr class="run-row" @click="openRun(r.id)">
+                <td><b style="font-weight:600" x-text="hr.monthName(r.year, r.month)"></b></td>
+                <td><span class="chip" :class="RUN_CHIP[r.status]" x-text="LABELS.runStatus[r.status]"></span></td>
+                <td class="num" x-text="r.employee_count"></td>
+                <td class="num" x-text="hr.money(r.total_gross)"></td>
+                <td class="num"><b x-text="hr.money(r.total_net)"></b></td>
+                <td class="muted" x-text="r.calculated_by_name ? `${r.calculated_by_name}, ${fmt.ago(r.calculated_at)}` : '—'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="loaded && !runs.length"><b>No payroll runs yet</b><span>Start with the last month.</span></div>
+      </div>
+    </article>
+
+    <!-- ===== Run detail ===== -->
+    <template x-if="tab === 'runs' && run">
+      <div class="rise">
+        <button class="link-btn back" @click="closeRun()">‹ All runs</button>
+        <div class="bento" style="margin-bottom:14px">
+          <article class="card dark span-6">
+            <div class="card-head">
+              <h3 x-text="hr.monthName(run.year, run.month)"></h3>
+              <span class="chip" :class="RUN_CHIP[run.status]" x-text="LABELS.runStatus[run.status]"></span>
+            </div>
+            <div class="stat num" x-text="hr.money(run.total_net)"></div>
+            <div class="run-meta" x-text="`Total net pay for ${run.employee_count} ${run.employee_count === 1 ? 'employee' : 'employees'}`"></div>
+            <div class="run-meta" x-text="run.status === 'approved'
+              ? `Approved by ${run.approved_by_name}, ${fmt.ago(run.approved_at)}. The run is locked.`
+              : `Calculated by ${run.calculated_by_name}, ${fmt.ago(run.calculated_at)}.`"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:18px">
+              <template x-if="run.status === 'draft'">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn lime sm" :disabled="busy" @click="modal = 'approve'">Approve run</button>
+                  <button class="btn light sm" :disabled="busy" @click="recalculate()">Recalculate</button>
+                  <button class="btn danger sm" :disabled="busy" @click="modal = 'delete'">Delete</button>
+                </div>
+              </template>
+              <a class="btn light sm" :href="`/api/payroll/runs/${run.id}/statutory.csv`" download>Statutory report (CSV)</a>
+            </div>
+          </article>
+          <article class="card span-3">
+            <div class="card-head"><h3>Gross pay</h3></div>
+            <div class="figure num" x-text="hr.money(run.total_gross)"></div>
+            <div class="run-meta">Salary, overtime, bonuses and benefits</div>
+          </article>
+          <article class="card span-3">
+            <div class="card-head"><h3>Withheld</h3></div>
+            <div class="figure num" x-text="hr.money(Number(run.total_income_tax) + Number(run.total_social_security))"></div>
+            <div class="run-meta">
+              Income tax <b x-text="hr.money(run.total_income_tax)"></b> (<span x-text="pct(run.income_tax_rate)"></span>)<br>
+              Social security <b x-text="hr.money(run.total_social_security)"></b> (<span x-text="pct(run.social_security_rate)"></span>)
+            </div>
+          </article>
+          <article class="card span-12" x-show="run.warnings.length">
+            <div class="card-head"><h3>Check before approving</h3><span class="chip orange" x-text="`${run.warnings.length} ${run.warnings.length === 1 ? 'note' : 'notes'}`"></span></div>
+            <ul class="warnings"><template x-for="w in run.warnings"><li x-text="w"></li></template></ul>
+          </article>
+        </div>
+
+        <article class="card flush">
+          <div class="toolbar">
+            <div class="input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input class="input with-icon" placeholder="Search by name or employee no." x-model="q" @input.debounce.300ms="page = 1; loadPayslips()">
+            </div>
+            <span class="muted" style="font-size:13px" x-text="`${total} ${total === 1 ? 'payslip' : 'payslips'}`"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Employee</th><th>Department</th><th class="num">Gross</th><th class="num">Net</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="p in payslips" :key="p.id">
+                  <tr>
+                    <td><div class="person">
+                      <span class="avatar sm" :style="{ background: fmt.tint(p.employee_name) }" x-text="fmt.initials(p.employee_name)"></span>
+                      <div><b x-text="p.employee_name"></b><small x-text="p.employee_no"></small></div>
+                    </div></td>
+                    <td x-text="p.department_name"></td>
+                    <td class="num" x-text="hr.money(p.gross)"></td>
+                    <td class="num"><b x-text="hr.money(p.net)"></b></td>
+                    <td class="right"><a class="btn light sm" :href="`/payslip.html?id=${p.id}`" target="_blank">Payslip</a></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!payslips.length"><b>No payslips</b><span>Nobody with a contract worked in this month.</span></div>
+          </div>
+          <div class="pager" x-show="total > size">
+            <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+            <div class="actions">
+              <button class="btn light sm" :disabled="page === 1" @click="page--; loadPayslips()">Previous</button>
+              <button class="btn light sm" :disabled="page * size >= total" @click="page++; loadPayslips()">Next</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </template>
+
+    <!-- ===== Salary components ===== -->
+    <article class="card flush rise" x-show="tab === 'components'" x-cloak>
+      <div class="person-bar">
+        <div class="picked" x-show="picked"><span x-text="picked?.full_name"></span><button type="button" class="link-btn" @click="pick(null); components = []">Change</button></div>
+        <div class="picker" x-show="!picked" @click.outside="pickerOpen = false">
+          <input class="input" placeholder="Search for an employee" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" @focus="pickerOpen = true">
+          <div class="picker-menu" x-show="pickerOpen && pickerResults.length">
+            <template x-for="p in pickerResults" :key="p.id">
+              <button type="button" @click="pick(p); loadComponents()">
+                <span class="avatar sm" :style="{ background: fmt.tint(p.full_name) }" x-text="fmt.initials(p.full_name)"></span>
+                <span><span x-text="p.full_name"></span><small x-text="`${p.position_title} · ${p.department_name}`"></small></span>
+              </button>
+            </template>
+            <div class="picker-more" x-show="pickerMore" x-text="`${pickerMore} more — type more of the name to narrow down`"></div>
+          </div>
+        </div>
+        <button class="btn sm" style="margin-left:auto" x-show="picked" @click="openComponent()">Add component</button>
+      </div>
+      <template x-if="picked">
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Name</th><th>Kind</th><th class="num">Amount</th><th>Applies</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="c in components" :key="c.id">
+                <tr>
+                  <td><b style="font-weight:600" x-text="c.name"></b></td>
+                  <td><span class="chip" :class="COMPONENT_CHIP[c.kind]" x-text="LABELS.component[c.kind]"></span></td>
+                  <td class="num" x-text="(c.kind === 'deduction' ? '− ' : '') + hr.money(c.amount)"></td>
+                  <td x-text="c.recurring ? 'Every month' : hr.monthName(c.year, c.month)"></td>
+                  <td class="right"><button class="btn light sm" @click="removeComponent(c)">Remove</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="empty" x-show="!components.length"><b>No components</b><span>This person is paid their contract salary only.</span></div>
+        </div>
+      </template>
+      <div class="empty" x-show="!picked"><b>Choose an employee</b><span>Bonuses, benefits and deductions are added on top of the contract salary.</span></div>
+    </article>
+
+    <!-- New run -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'new'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="createRun" novalidate>
+        <h2>New payroll run</h2>
+        <p class="sub">Payslips are calculated now and stay a draft until you approve them. You can recalculate a draft any time.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Month</label><input class="input" type="month" x-model="form.period" :max="thisMonth()"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="busy ? 'Calculating…' : 'Calculate payroll'"></button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Approve -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'approve'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal">
+        <h2>Approve payroll?</h2>
+        <p class="sub" x-text="run && `${hr.monthName(run.year, run.month)}: ${run.employee_count} ${run.employee_count === 1 ? 'payslip' : 'payslips'}, net ${hr.money(run.total_net)}. The run will be locked and every employee will be told that their payslip is ready.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" @click="approve()">Approve and lock</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'delete'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal">
+        <h2>Delete this draft?</h2>
+        <p class="sub">The draft and its payslips are removed. You can start the month again afterwards.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn danger" :disabled="busy" @click="deleteRun()">Delete draft</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Component -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'component'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="saveComponent" novalidate>
+        <h2>Add a salary component</h2>
+        <p class="sub" x-text="`${picked?.full_name}. The amount is stored encrypted.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>Kind</label>
+            <select class="input" x-model="form.kind">
+              <option value="bonus">Bonus</option><option value="benefit">Benefit</option><option value="deduction">Deduction</option>
+            </select>
+          </div>
+          <div class="field"><label>Monthly amount</label><input class="input" type="number" min="0.01" step="0.01" x-model="form.amount"></div>
+        </div>
+        <div class="field"><label>Name</label><input class="input" x-model="form.name" :placeholder="{ bonus: 'Performance bonus', benefit: 'Meal card', deduction: 'Pension plan' }[form.kind]"></div>
+        <div class="grid-2">
+          <div class="field"><label>Applies</label>
+            <select class="input" x-model="form.recurring"><option value="true">Every month</option><option value="false">One month only</option></select>
+          </div>
+          <div class="field" x-show="form.recurring === 'false'"><label>Month</label><input class="input" type="month" x-model="form.period"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy">Add</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function payrollPage() {
+    return {
+      ...personPicker(),
+      hr, LABELS, RUN_CHIP, COMPONENT_CHIP,
+      tab: 'runs', runs: [], loaded: false, run: null,
+      payslips: [], total: 0, page: 1, size: 20, q: '',
+      components: [], modal: null, form: {}, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        if (location.hash === '#components') this.tab = 'components';
+        await this.loadRuns();
+        const id = new URLSearchParams(location.search).get('run');
+        if (id) this.openRun(id);
+      },
+      pct(rate) { return `${Math.round(Number(rate) * 1000) / 10}%`; },
+      thisMonth() { return hr.today().slice(0, 7); },
+      lastMonth() {
+        const d = new Date();
+        d.setDate(0);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      },
+
+      async run_(action, success) {
+        this.error = '';
+        this.busy = true;
+        try {
+          const result = await action();
+          if (success) Alpine.store('toast').show(success);
+          return result ?? true;
+        } catch (err) {
+          this.error = err.message;
+          if (!this.modal) Alpine.store('toast').error(err);
+        } finally {
+          this.busy = false;
+        }
+      },
+
+      // ----- runs -----
+      async loadRuns() {
+        this.runs = await api.get('/api/payroll/runs');
+        this.loaded = true;
+      },
+      async openRun(id) {
+        try {
+          this.run = await api.get(`/api/payroll/runs/${id}`);
+        } catch (err) { Alpine.store('toast').error(err); return; }
+        history.replaceState(null, '', `?run=${id}`);
+        this.page = 1;
+        this.q = '';
+        this.loadPayslips();
+      },
+      closeRun() {
+        this.run = null;
+        history.replaceState(null, '', location.pathname);
+        this.loadRuns();
+      },
+      async loadPayslips() {
+        const data = await api.get(`/api/payroll/runs/${this.run.id}/payslips`, { q: this.q || undefined, page: this.page, size: this.size });
+        this.payslips = data.items;
+        this.total = data.total;
+      },
+      openNewRun() {
+        this.error = '';
+        this.form = { period: this.lastMonth() };
+        this.modal = 'new';
+      },
+      async createRun() {
+        if (!this.form.period) { this.error = 'Choose a month.'; return; }
+        const [year, month] = this.form.period.split('-').map(Number);
+        const run = await this.run_(() => api.post('/api/payroll/runs', { year, month }), 'Payroll calculated');
+        if (run) { this.modal = null; this.openRun(run.id); }
+      },
+      async recalculate() {
+        const run = await this.run_(() => api.post(`/api/payroll/runs/${this.run.id}/recalculate`), 'Payroll recalculated');
+        if (run) { this.run = run; this.loadPayslips(); }
+      },
+      async approve() {
+        const run = await this.run_(() => api.post(`/api/payroll/runs/${this.run.id}/approve`), 'Payroll approved, employees notified');
+        if (run) { this.modal = null; this.run = run; }
+      },
+      async deleteRun() {
+        const done = await this.run_(() => api.delete(`/api/payroll/runs/${this.run.id}`), 'Draft deleted');
+        if (done) { this.modal = null; this.closeRun(); }
+      },
+
+      // ----- components -----
+      async loadComponents() {
+        if (!this.picked) return;
+        this.components = await api.get('/api/payroll/components', { employee_id: this.picked.id });
+      },
+      openComponent() {
+        this.error = '';
+        this.form = { kind: 'bonus', name: '', amount: '', recurring: 'true', period: this.thisMonth() };
+        this.modal = 'component';
+      },
+      async saveComponent() {
+        const f = this.form;
+        const recurring = f.recurring === 'true';
+        const [year, month] = (f.period || '').split('-').map(Number);
+        const body = { employee_id: this.picked.id, kind: f.kind, name: f.name, amount: f.amount || null, recurring,
+                       year: recurring ? null : year || null, month: recurring ? null : month || null };
+        const done = await this.run_(() => api.post('/api/payroll/components', body), 'Component added');
+        if (done) { this.modal = null; this.loadComponents(); }
+      },
+      async removeComponent(c) {
+        const done = await this.run_(() => api.delete(`/api/payroll/components/${c.id}`), 'Component removed');
+        if (done) this.loadComponents();
+      },
+    };
+  }
+</script>
+</body>
+</html>

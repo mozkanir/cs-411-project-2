@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Time &amp; leave · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .clock { font-size: 56px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .today-meta { display: flex; gap: 22px; margin: 18px 0 20px; flex-wrap: wrap; }
+    .today-meta div { font-size: 12.5px; color: #9aa0ab; }
+    .today-meta b { display: block; color: #fff; font-size: 16px; font-weight: 700; margin-top: 2px; }
+    .balances { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 22px; }
+    .balance .label { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 8px; }
+    .balance .stat { font-size: 38px; display: inline; }
+    .balance .of { color: var(--ink-3); font-weight: 600; font-size: 14px; }
+    .balance .meter { height: 6px; border-radius: 99px; background: var(--bg); overflow: hidden; margin: 14px 0 10px; display: flex; }
+    .balance .meter i { display: block; height: 100%; }
+    .balance .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); }
+    .balance .legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: currentColor; }
+    .month-nav { display: flex; align-items: center; gap: 6px; }
+    .month-nav b { min-width: 130px; text-align: center; font-size: 13.5px; }
+    .totals { display: flex; gap: 22px; padding: 0 22px 16px; font-size: 13px; color: var(--ink-3); }
+    .totals b { color: var(--ink); }
+    .request { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .request:last-child { border-bottom: 0; }
+    .request .grow { flex: 1; min-width: 0; }
+    .request b { display: block; font-weight: 600; }
+    .request small { color: var(--ink-3); }
+    .preview { display: flex; justify-content: space-between; padding: 12px 14px; border-radius: var(--r-md); background: var(--bg); font-size: 13.5px; }
+    .preview.bad { background: var(--red-soft); color: var(--red); }
+    .denied { max-width: 460px; margin: 60px auto; }
+  </style>
+</head>
+<body data-page="time" data-roles="employee">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="timePage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="fmt.date(status?.work_date)"></div><h1>Time &amp; leave</h1></div>
+      <div class="actions"><button class="btn" @click="openRequest()" :disabled="!ready">Request leave</button></div>
+    </div>
+
+    <article class="card denied" x-show="failed" x-cloak><div class="empty"><b x-text="failed"></b></div></article>
+
+    <section class="bento" x-show="ready" x-cloak>
+      <!-- Today -->
+      <article class="card dark span-5 rise">
+        <div class="card-head"><h3>Today</h3><span class="chip" style="background:#ffffff1a;color:#fff" x-text="LABELS.arrangement[status?.arrangement]"></span></div>
+        <div class="clock" x-text="clock"></div>
+        <div class="today-meta">
+          <div>Checked in<b x-text="hr.time(status?.day?.check_in)"></b></div>
+          <div>Checked out<b x-text="hr.time(status?.day?.check_out)"></b></div>
+          <div>Worked<b x-text="workedToday()"></b></div>
+        </div>
+        <button class="btn lime block" x-show="!status?.checked_in" @click="checkIn" :disabled="busy">Check in</button>
+        <button class="btn light block" x-show="status?.checked_in && !status?.checked_out" @click="checkOut" :disabled="busy">Check out</button>
+        <div class="muted" x-show="status?.checked_out" style="text-align:center;padding:10px 0">Done for today. See you tomorrow.</div>
+      </article>
+
+      <!-- Balances -->
+      <article class="card span-7 rise">
+        <div class="card-head"><h3 x-text="`Leave balance ${year}`"></h3></div>
+        <div class="balances">
+          <template x-for="b in balances" :key="b.leave_type_id">
+            <div class="balance">
+              <div class="label" x-text="b.name"></div>
+              <template x-if="b.available !== null">
+                <div>
+                  <div class="stat" x-text="b.available"></div><span class="of" x-text="`of ${b.entitlement} days left`"></span>
+                  <div class="meter">
+                    <i :style="`width:${pct(b.used, b.entitlement)}%;background:var(--ink)`"></i>
+                    <i :style="`width:${pct(b.pending, b.entitlement)}%;background:var(--orange)`"></i>
+                  </div>
+                  <div class="legend"><span style="color:var(--ink)" x-text="`${b.used} used`"></span><span style="color:var(--orange)" x-text="`${b.pending} pending`"></span></div>
+                </div>
+              </template>
+              <template x-if="b.available === null">
+                <div>
+                  <div class="stat" x-text="b.used"></div><span class="of">days taken, no limit</span>
+                  <div class="meter"></div>
+                  <div class="legend"><span style="color:var(--orange)" x-text="`${b.pending} pending`"></span></div>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </article>
+
+      <!-- Attendance -->
+      <article class="card flush span-7 rise">
+        <div class="card-head" style="padding:22px 22px 0">
+          <h3>Attendance</h3>
+          <div class="month-nav">
+            <button class="btn light sm" @click="shiftMonth(-1)">‹</button>
+            <b x-text="hr.monthName(year, month)"></b>
+            <button class="btn light sm" @click="shiftMonth(1)" :disabled="isCurrentMonth()">›</button>
+          </div>
+        </div>
+        <div class="totals" x-show="report">
+          <span>Days <b x-text="report?.days_present"></b></span>
+          <span>Worked <b x-text="hr.hours(report?.worked_hours)"></b></span>
+          <span>Overtime <b x-text="hr.hours(report?.overtime_hours)"></b></span>
+          <span x-text="`Standard day: ${report?.standard_hours_per_day}h`"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Day</th><th>In</th><th>Out</th><th class="num">Worked</th><th class="num">Overtime</th></tr></thead>
+            <tbody>
+              <template x-for="d in report?.days || []" :key="d.id">
+                <tr>
+                  <td><span x-text="fmt.date(d.work_date)"></span> <span class="chip" x-show="d.corrected" :title="d.note">Corrected</span></td>
+                  <td class="num" x-text="hr.time(d.check_in)"></td>
+                  <td class="num" x-text="hr.time(d.check_out)"></td>
+                  <td class="num" x-text="hr.hours(d.worked_hours)"></td>
+                  <td class="num" x-text="d.overtime_hours ? hr.hours(d.overtime_hours) : '—'"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="empty" x-show="report && !report.days.length"><b>No attendance this month</b></div>
+        </div>
+      </article>
+
+      <!-- Requests -->
+      <article class="card span-5 rise">
+        <div class="card-head"><h3>My leave requests</h3></div>
+        <template x-for="r in requests" :key="r.id">
+          <div class="request">
+            <div class="grow">
+              <b x-text="`${r.leave_type_name} · ${r.days} ${r.days === 1 ? 'day' : 'days'}`"></b>
+              <small x-text="hr.dateRange(r.start_date, r.end_date)"></small>
+              <small x-show="r.decision_note" style="display:block" x-text="`“${r.decision_note}” — ${r.decided_by_name}`"></small>
+            </div>
+            <span class="chip" :class="LEAVE_CHIP[r.status]" x-text="LABELS.leaveStatus[r.status]"></span>
+            <button class="link-btn" x-show="r.can_cancel" @click="cancel(r)">Cancel</button>
+          </div>
+        </template>
+        <div class="empty" x-show="!requests.length" style="padding:28px 0"><b>No requests yet</b>Use “Request leave” to plan time off.</div>
+      </article>
+    </section>
+
+    <!-- Request leave -->
+    <div class="modal-backdrop fade-in" x-show="modal" x-cloak @keydown.escape.window="modal = false" @click.self="modal = false">
+      <form class="modal" @submit.prevent="submit" novalidate>
+        <h2>Request leave</h2>
+        <p class="sub">Your manager is notified and decides on the request. Weekends are not counted.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Type</label>
+          <select class="input" x-model="form.leave_type_id">
+            <template x-for="b in balances" :key="b.leave_type_id"><option :value="b.leave_type_id" x-text="b.name"></option></template>
+          </select>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>From</label><input class="input" type="date" x-model="form.start_date" @change="if (!form.end_date || form.end_date < form.start_date) form.end_date = form.start_date"></div>
+          <div class="field"><label>To</label><input class="input" type="date" x-model="form.end_date" :min="form.start_date"></div>
+        </div>
+        <div class="field"><label>Reason <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.reason"></textarea></div>
+        <div class="preview" :class="overBalance() && 'bad'" x-show="form.start_date && form.end_date">
+          <span x-text="`${requestedDays()} working ${requestedDays() === 1 ? 'day' : 'days'}`"></span>
+          <span x-text="selectedBalance()?.available === null ? 'No limit' : `${selectedBalance()?.available ?? 0} available`"></span>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = false">Cancel</button>
+          <button class="btn" :disabled="busy || !requestedDays() || overBalance()">Send request</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function timePage() {
+    const now = new Date();
+    return {
+      hr, LABELS, LEAVE_CHIP,
+      ready: false, failed: '', busy: false, error: '', modal: false, form: {},
+      status: null, balances: [], requests: [], report: null, employeeId: null,
+      year: now.getFullYear(), month: now.getMonth() + 1, clock: '',
+
+      async init() {
+        await window.session;
+        this.tick();
+        setInterval(() => this.tick(), 1000);
+        try {
+          this.status = await api.get('/api/attendance/today');
+        } catch (err) {
+          this.failed = err.status === 404 ? 'You do not have an employee record yet.' : err.message;
+          return;
+        }
+        this.employeeId = (await api.get('/api/employees/me')).id;
+        await Promise.all([this.loadBalances(), this.loadRequests(), this.loadReport()]);
+        this.ready = true;
+      },
+      tick() { this.clock = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); },
+      workedToday() {
+        const d = this.status?.day;
+        if (!d) return '—';
+        if (d.worked_hours !== null) return hr.hours(d.worked_hours);
+        return hr.hours((Date.now() - new Date(d.check_in).getTime()) / 3600000);
+      },
+      async loadBalances() { this.balances = await api.get('/api/leave/balances/me', { year: this.year }); },
+      async loadRequests() { this.requests = (await api.get('/api/leave/requests', { mine: true, size: 50 })).items; },
+      async loadReport() {
+        this.report = await api.get(`/api/attendance/employees/${this.employeeId}`, { year: this.year, month: this.month });
+      },
+      pct(part, whole) { return whole ? Math.min(100, (part / whole) * 100) : 0; },
+      isCurrentMonth() { return this.year === now.getFullYear() && this.month === now.getMonth() + 1; },
+      shiftMonth(step) {
+        const d = new Date(this.year, this.month - 1 + step, 1);
+        this.year = d.getFullYear();
+        this.month = d.getMonth() + 1;
+        this.loadReport();
+      },
+
+      async punch(url, message) {
+        this.busy = true;
+        try {
+          this.status = await api.post(url);
+          Alpine.store('toast').show(message);
+          if (this.isCurrentMonth()) this.loadReport();
+        } catch (err) { Alpine.store('toast').error(err); }
+        finally { this.busy = false; }
+      },
+      checkIn() { return this.punch('/api/attendance/check-in', 'Checked in. Have a good day!'); },
+      checkOut() { return this.punch('/api/attendance/check-out', 'Checked out.'); },
+
+      openRequest() {
+        this.error = '';
+        this.form = { leave_type_id: this.balances[0]?.leave_type_id, start_date: '', end_date: '', reason: '' };
+        this.modal = true;
+      },
+      selectedBalance() { return this.balances.find((b) => String(b.leave_type_id) === String(this.form.leave_type_id)); },
+      requestedDays() { return hr.workingDays(this.form.start_date, this.form.end_date); },
+      overBalance() {
+        const b = this.selectedBalance();
+        // Balances shown are for this year; the server checks other years itself.
+        return !!b && b.available !== null && this.form.start_date?.startsWith(String(this.year)) && this.requestedDays() > b.available;
+      },
+      async submit() {
+        this.error = '';
+        this.busy = true;
+        try {
+          await api.post('/api/leave/requests', { ...this.form, leave_type_id: Number(this.form.leave_type_id), reason: this.form.reason || null });
+          this.modal = false;
+          Alpine.store('toast').show('Request sent to your manager');
+          await Promise.all([this.loadBalances(), this.loadRequests()]);
+        } catch (err) { this.error = err.message; }
+        finally { this.busy = false; }
+      },
+      async cancel(r) {
+        if (!confirm('Cancel this leave request?')) return;
+        try {
+          await api.post(`/api/leave/requests/${r.id}/cancel`);
+          Alpine.store('toast').show('Request cancelled');
+          await Promise.all([this.loadBalances(), this.loadRequests()]);
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

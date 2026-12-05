@@ -18,7 +18,7 @@ The system combines four patterns:
 |---|---|---|
 | **Modular Monolith** | The back end is one deployable application, divided into independent business modules with explicit boundaries. | Modifiability, Performance, Reliability |
 | **Layered** | Inside every back-end module: router → service → repository → models. | Modifiability, Testability |
-| **Multi-tier Client-Server (API-first)** | Web front end and external systems (presentation) ↔ FastAPI REST API (application) ↔ database (data). Our own front end is just one client of the API. | Interoperability, Testability, Performance |
+| **Multi-tier Client-Server (API-first)** | Web front end and external systems (presentation) ↔ FastAPI REST API (application) ↔ database (data).  | Interoperability, Testability, Performance |
 | **Publish-Subscribe (Event-Driven)** | Back-end modules communicate business events through an in-process event bus. | Modifiability |
 
 ---
@@ -50,12 +50,12 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 ### AD-5: Technology stack
 - **Decision:**
   - **Back end:** Python, FastAPI, SQLAlchemy (ORM), SQLite, pytest.
-  - **Front end:** Static HTML pages with Bootstrap and Alpine.js, without a build step.
+  - **Front end:** Static HTML pages with our own small design system (one CSS file) and Alpine.js, without a build step.
 - **Rationale:**
   - **FastAPI** provides request validation and generates OpenAPI documentation automatically (Interoperability).
   - **SQLAlchemy** uses parameterized queries that prevent SQL injection (Security), supports transactions (Reliability), and makes the code independent of the database product (Modifiability).
   - **SQLite** requires no installation, which keeps setup and testing simple. In production the database can be replaced by PostgreSQL with a configuration change only.
-  - **Bootstrap** provides ready-made, consistent UI components (Usability). **Alpine.js** is a small library included with a single `<script>` tag; it lets pages call the API and display the results with a few declarative attributes. No Node.js, npm or build tools are needed, so the code base stays mostly in Python.
+  - **A custom design system** (`frontend/assets/css/app.css`) defines colours, typography and components such as cards, tables, forms and dialogs once, so every page looks and behaves the same (Usability). We chose it over a UI framework such as Bootstrap to give the product its own modern identity without fighting the framework's default look. **Alpine.js** is a small library included with a single `<script>` tag; it lets pages call the API and display the results with a few declarative attributes. No Node.js, npm or build tools are needed, so the code base stays mostly in Python.
   - **pytest** with an in-memory database makes tests fast and isolated (Testability).
 - **Trade-off:** SQLite handles many concurrent writes poorly, and a lightweight front end offers fewer features than a full single-page application framework such as React. Both are acceptable for the scope of this product.
 
@@ -74,7 +74,7 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 - **Rationale:**
   - The product description requires an API-first architecture. Our own front end uses exactly the same API as external systems, so every function is available to integrations (Interoperability).
   - There is only one entry point to the business logic, so security checks are written once, and automated API tests verify the same behavior that users trigger through the UI (Testability, Security).
-  - The front end can be changed, replaced (e.g. by a mobile app) or deployed separately without touching the back end (Modifiability).
+  - The front end can be changed, replaced or deployed separately without touching the back end (Modifiability).
   - An `httpOnly` cookie cannot be read by JavaScript, which protects the token against cross-site scripting attacks (Security).
 - **Trade-off:** Some JavaScript is needed to render pages from API data, and the visual rendering in the browser is not covered by the automated API tests; it is verified manually.
 
@@ -162,7 +162,179 @@ Generalization is used only where it fits naturally: all database models inherit
 
 ### 3.6 Data Model Style
 
-*The entity-relationship diagram will be added once the Module 1 models are implemented.*
+The diagram shows the tables of the platform and of Module 1 with their main columns.
+Every table also has `id`, `created_at` and `updated_at` from the common `Base` class.
+Columns marked **enc** are encrypted at rest (NFR-PRV-01). Each module owns its tables;
+another module reads them only through the owning module's service (AD-3).
+
+Payslips and payroll runs keep a copy of the names, rates and amounts used in the
+calculation, so an approved payslip never changes when an employee record, a contract or
+`config.yaml` changes later. Leave balances are not stored: they are calculated from the
+leave type's entitlement and the employee's requests.
+
+```mermaid
+erDiagram
+    users ||--o{ user_roles : has
+    users ||--o{ notifications : receives
+    users |o--o{ audit_logs : "acts in"
+    users ||--o| employees : "signs in as"
+
+    departments |o--o{ departments : "parent of"
+    departments ||--o{ positions : has
+    departments ||--o{ employees : employs
+    positions ||--o{ employees : "filled by"
+    employees |o--o{ employees : manages
+
+    employees ||--o{ contracts : has
+    employees ||--o{ job_history : has
+    employees ||--o{ qualifications : has
+    employees ||--o{ employee_documents : has
+    employees ||--o{ attendance_records : records
+    employees ||--o| work_arrangements : "works as"
+    employees ||--o{ leave_requests : submits
+    leave_types ||--o{ leave_requests : "type of"
+    employees ||--o{ salary_components : receives
+    payroll_runs ||--o{ payslips : contains
+    employees ||--o{ payslips : "paid by"
+    employees ||--o{ hr_requests : submits
+
+    users {
+        string email UK
+        string full_name
+        string password_hash "bcrypt"
+        bool is_active
+    }
+    user_roles {
+        int user_id FK
+        string role
+    }
+    audit_logs {
+        int actor_id FK
+        string action
+        string entity_type
+        int entity_id
+        text details
+    }
+    notifications {
+        int user_id FK
+        string title
+        string link
+        bool is_read
+    }
+    departments {
+        string name UK
+        string code UK
+        int parent_id FK
+    }
+    positions {
+        int department_id FK
+        string title
+        string grade
+        int planned_headcount
+    }
+    employees {
+        int user_id FK, UK
+        string employee_no UK
+        string first_name
+        string last_name
+        string email
+        string national_id "enc"
+        string iban "enc"
+        int department_id FK
+        int position_id FK
+        int manager_id FK
+        date hire_date
+        string status
+        date termination_date
+    }
+    contracts {
+        int employee_id FK
+        string contract_type
+        date start_date
+        date end_date
+        string salary "enc"
+    }
+    job_history {
+        int employee_id FK
+        int department_id FK
+        int position_id FK
+        int manager_id FK
+        date start_date
+        date end_date
+        string reason
+    }
+    qualifications {
+        int employee_id FK
+        string kind
+        string title
+        date expires_on
+    }
+    employee_documents {
+        int employee_id FK
+        string title
+        string category
+        string storage_key UK
+    }
+    attendance_records {
+        int employee_id FK
+        date work_date
+        datetime check_in
+        datetime check_out
+        int corrected_by_id FK
+    }
+    work_arrangements {
+        int employee_id FK, UK
+        string arrangement
+    }
+    leave_types {
+        string code UK
+        int annual_days
+        bool paid
+        bool is_active
+    }
+    leave_requests {
+        int employee_id FK
+        int leave_type_id FK
+        date start_date
+        date end_date
+        int days
+        string status
+    }
+    salary_components {
+        int employee_id FK
+        string kind
+        string name
+        decimal amount "enc"
+        bool recurring
+        int year
+        int month
+    }
+    payroll_runs {
+        int year
+        int month
+        string status
+        decimal income_tax_rate
+        decimal social_security_rate
+        decimal total_net
+    }
+    payslips {
+        int run_id FK
+        int employee_id FK
+        int paid_days
+        decimal overtime_hours
+        decimal gross "enc"
+        decimal income_tax "enc"
+        decimal social_security "enc"
+        decimal net "enc"
+    }
+    hr_requests {
+        int employee_id FK
+        string category
+        string subject
+        string status
+        text response
+    }
+```
 
 ---
 
@@ -202,9 +374,15 @@ graph LR
 
 | Event | Publisher | Subscribers |
 |---|---|---|
-| `employee.hired` | core_hr | notifications, onboarding *(Module 2)*, workflows *(Module 4)* |
-| `employee.terminated` | core_hr | notifications, offboarding *(Module 2)* |
-| `leave.approved` | core_hr | notifications |
+| `employee.hired` | core_hr | notifications (the manager), onboarding *(Module 2)*, workflows *(Module 4)* |
+| `employee.manager_changed` | core_hr | notifications (the new manager) |
+| `employee.terminated` | core_hr | users (blocks sign-in), notifications (the manager), offboarding *(Module 2)* |
+| `leave.requested` | core_hr | notifications (the manager) |
+| `leave.approved` | core_hr | notifications (the employee) |
+| `leave.rejected` | core_hr | notifications (the employee) |
+| `payroll.approved` | core_hr | notifications (every employee in the run) |
+| `hr_request.submitted` | core_hr | notifications (every HR user) |
+| `hr_request.resolved` | core_hr | notifications (the employee) |
 
 ### 4.3 Shared-Data Style
 
@@ -246,12 +424,17 @@ hrm/
 │   ├── tests/            # automated tests, named after requirement IDs
 │   ├── config.yaml       # business rules and settings
 │   ├── seed.py           # generates demo data
-│   └── requirements.txt  # Python dependencies
+│   ├── pyproject.toml    # Python dependencies, managed with uv
+│   ├── uv.lock           # exact, locked dependency versions
+│   └── requirements.txt  # the same locked versions, for installing with pip
 ├── frontend/             # static HTML, CSS and JavaScript pages
 ├── docs/                 # architecture and requirements documents
 ├── Dockerfile
+├── CHANGELOG.md          # notable changes to the project
 └── README.md             # project structure and run instructions
 ```
+
+Dependencies are managed with **uv**. The lock file guarantees that every developer, the test environment and the deployed system use exactly the same library versions. `requirements.txt` is generated from the lock file, so the system can also be installed with plain `pip`.
 
 ### 5.3 Work Assignment Style
 

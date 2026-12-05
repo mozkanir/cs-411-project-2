@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payslip · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .slip { max-width: 820px; }
+    .slip-head { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+    .slip-head h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.02em; }
+    .slip-head .muted { font-size: 13px; }
+    .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; font-size: 13px; margin: 0; }
+    .kv dt { color: var(--ink-3); }
+    .kv dd { margin: 0; font-weight: 500; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding-top: 18px; }
+    .lines h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+    .line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 13.5px; border-bottom: 1px dashed var(--line); }
+    .line span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .line.sum { border-bottom: 0; font-weight: 700; padding-top: 10px; }
+    .line small { color: var(--ink-3); margin-left: 6px; }
+    .net { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; padding: 18px 20px; border-radius: var(--r-md); background: var(--dark); color: #fff; }
+    .net b { font-size: 30px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+    @media print { .net { background: #f1f1f1; color: #000; } .slip { max-width: none; } }
+  </style>
+</head>
+<body data-page="payslips">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="payslipPage()">
+    <header data-topbar></header>
+
+    <div class="page-head no-print">
+      <div><div class="eyebrow">Pay</div><h1>Payslip</h1></div>
+      <div class="actions" x-show="slip"><button class="btn light" @click="window.print()">Print or save as PDF</button></div>
+    </div>
+
+    <div class="empty card" x-show="failed"><b>Payslip not available</b><span x-text="failed"></span></div>
+
+    <template x-if="slip">
+      <article class="card slip rise">
+        <div class="slip-head">
+          <div>
+            <h2 x-text="hr.monthName(slip.year, slip.month)"></h2>
+            <div class="muted">Payslip <span x-show="slip.status === 'draft'" class="chip orange">Draft</span></div>
+          </div>
+          <dl class="kv">
+            <dt>Employee</dt><dd x-text="slip.employee_name"></dd>
+            <dt>Employee no.</dt><dd x-text="slip.employee_no"></dd>
+            <dt>Position</dt><dd x-text="`${slip.position_title}, ${slip.department_name}`"></dd>
+            <dt>Days paid</dt><dd x-text="`${slip.paid_days} of ${slip.working_days} working days`"></dd>
+          </dl>
+        </div>
+
+        <div class="cols">
+          <div class="lines">
+            <h4>Earnings</h4>
+            <div class="line"><span>Base pay<small x-text="`monthly ${hr.money(slip.monthly_salary)}`"></small></span><span x-text="hr.money(slip.base_pay)"></span></div>
+            <div class="line" x-show="Number(slip.overtime_hours)"><span>Overtime<small x-text="`${hr.hours(Number(slip.overtime_hours))} × ${slip.overtime_multiplier}`"></small></span><span x-text="hr.money(slip.overtime_pay)"></span></div>
+            <template x-for="l in slip.lines.filter((l) => l.kind !== 'deduction')">
+              <div class="line"><span x-text="l.name"></span><span x-text="hr.money(l.amount)"></span></div>
+            </template>
+            <div class="line" x-show="Number(slip.unpaid_leave_deduction)"><span>Unpaid leave<small x-text="`${slip.unpaid_leave_days} days`"></small></span><span x-text="`− ${hr.money(slip.unpaid_leave_deduction)}`"></span></div>
+            <div class="line sum"><span>Gross pay</span><span x-text="hr.money(slip.gross)"></span></div>
+          </div>
+          <div class="lines">
+            <h4>Deductions</h4>
+            <div class="line"><span>Income tax<small x-text="pct(slip.income_tax_rate)"></small></span><span x-text="hr.money(slip.income_tax)"></span></div>
+            <div class="line"><span>Social security<small x-text="pct(slip.social_security_rate)"></small></span><span x-text="hr.money(slip.social_security)"></span></div>
+            <template x-for="l in slip.lines.filter((l) => l.kind === 'deduction')">
+              <div class="line"><span x-text="l.name"></span><span x-text="hr.money(l.amount)"></span></div>
+            </template>
+            <div class="line sum"><span>Total deductions</span><span x-text="hr.money(Number(slip.income_tax) + Number(slip.social_security) + Number(slip.deductions))"></span></div>
+          </div>
+        </div>
+
+        <div class="net"><span>Net pay</span><b x-text="hr.money(slip.net)"></b></div>
+      </article>
+    </template>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function payslipPage() {
+    return {
+      hr, slip: null, failed: '',
+      async init() {
+        await window.session;
+        const id = new URLSearchParams(location.search).get('id');
+        if (!id) { this.failed = 'No payslip was chosen.'; return; }
+        try {
+          this.slip = await api.get(`/api/payroll/payslips/${id}`);
+          document.title = `Payslip ${hr.monthName(this.slip.year, this.slip.month)} · HRM`;
+        } catch (err) { this.failed = err.message; }
+      },
+      pct(rate) { return `${Math.round(Number(rate) * 1000) / 10}%`; },
+    };
+  }
+</script>
+</body>
+</html>

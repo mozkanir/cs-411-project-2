@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>People · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .table tbody tr { cursor: pointer; }
+    tr.former td { color: var(--ink-3); }
+    tr.former .avatar { filter: grayscale(1); opacity: .6; }
+    .secret { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: var(--lime); font-weight: 700; font-size: 16px; letter-spacing: .02em; }
+    .secret code { flex: 1; font: inherit; }
+  </style>
+</head>
+<body data-page="employees" data-roles="hr,payroll,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="employeesPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="isHR || isPayroll ? 'Company' : 'Your team'"></div><h1>People</h1></div>
+      <div class="actions"><button class="btn" x-show="isHR" @click="openHire()">Hire employee</button></div>
+    </div>
+
+    <article class="card flush rise">
+      <div class="toolbar">
+        <div class="input-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input with-icon" placeholder="Search by name, email or employee no." x-model="q" @input.debounce.300ms="reload()">
+        </div>
+        <select class="input" x-model="departmentId" @change="reload()" x-show="isHR || isPayroll">
+          <option value="">All departments</option>
+          <template x-for="d in departments" :key="d.id"><option :value="d.id" x-text="d.name"></option></template>
+        </select>
+        <select class="input" x-model="status" @change="reload()">
+          <option value="active">Current employees</option>
+          <option value="terminated">Former employees</option>
+          <option value="">Everyone</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Person</th><th>Position</th><th>Department</th><th>Manager</th><th>Hired</th></tr></thead>
+          <tbody>
+            <template x-for="e in items" :key="e.id">
+              <tr :class="e.status !== 'active' && 'former'" @click="location.href = `/employee.html?id=${e.id}`">
+                <td><div class="person">
+                  <span class="avatar sm" :style="{ background: fmt.tint(e.full_name) }" x-text="fmt.initials(e.full_name)"></span>
+                  <div><b x-text="e.full_name"></b><small x-text="`${e.employee_no} · ${e.email}`"></small></div>
+                </div></td>
+                <td x-text="e.position_title"></td>
+                <td><span class="chip" x-text="e.department_name"></span></td>
+                <td class="muted" x-text="e.manager_name || '—'"></td>
+                <td class="muted num" x-text="e.status === 'active' ? fmt.date(e.hire_date) : 'Left'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="loaded && !items.length">
+          <b x-text="q || departmentId ? 'No one matches your search' : 'No employees yet'"></b>
+          <span x-text="isHR && !q ? 'Hire the first employee into an open position.' : 'Try another search or filter.'"></span>
+        </div>
+      </div>
+      <div class="pager" x-show="total > size">
+        <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+        <div class="actions">
+          <button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+          <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- Hire -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'hire'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="hire" novalidate>
+        <h2>Hire an employee</h2>
+        <p class="sub">A sign-in account is created with the work email, or the existing account with that email is used.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label>First name</label><input class="input" x-model="form.first_name"></div>
+          <div class="field"><label>Last name</label><input class="input" x-model="form.last_name"></div>
+        </div>
+        <div class="field"><label>Work email</label><input class="input" type="email" x-model="form.email" placeholder="name@company.com"></div>
+        <div class="grid-2">
+          <div class="field"><label>Department</label>
+            <select class="input" x-model="form.department_id" @change="form.position_id = ''">
+              <option value="">Choose…</option>
+              <template x-for="d in departments" :key="d.id"><option :value="d.id" x-text="d.name"></option></template>
+            </select>
+          </div>
+          <div class="field"><label>Position</label>
+            <select class="input" x-model="form.position_id" :disabled="!form.department_id">
+              <option value="">Choose…</option>
+              <template x-for="p in hr.positionsOf(positions, form.department_id)" :key="p.id">
+                <option :value="p.id" :disabled="!p.vacant" x-text="hr.positionLabel(p)"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Manager <span class="muted">(optional)</span></label>
+          <div class="picked" x-show="picked"><span x-text="picked?.full_name"></span><button type="button" class="link-btn" @click="pick(null)">Change</button></div>
+          <div class="picker" x-show="!picked" @click.outside="pickerOpen = false">
+            <input class="input" placeholder="Search for a person" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" @focus="pickerOpen = true">
+            <div class="picker-menu" x-show="pickerOpen && pickerResults.length">
+              <template x-for="p in pickerResults" :key="p.id">
+                <button type="button" @click="pick(p)">
+                  <span class="avatar sm" :style="{ background: fmt.tint(p.full_name) }" x-text="fmt.initials(p.full_name)"></span>
+                  <span><span x-text="p.full_name"></span><small x-text="`${p.position_title} · ${p.department_name}`"></small></span>
+                </button>
+              </template>
+              <div class="picker-more" x-show="pickerMore" x-text="`${pickerMore} more — type more of the name to narrow down`"></div>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Hire date</label><input class="input" type="date" x-model="form.hire_date"></div>
+          <div class="field"><label>Phone <span class="muted">(optional)</span></label><input class="input" x-model="form.phone" placeholder="+90 555 000 00 00"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy" x-text="busy ? 'Hiring…' : 'Hire'"></button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Result: temporary password shown once -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'hired'" x-cloak>
+      <div class="modal">
+        <h2 x-text="`${hired?.employee.full_name} is on board`"></h2>
+        <template x-if="hired?.account_created">
+          <div>
+            <p class="sub">A sign-in account was created. Share this temporary password securely; it is shown only once.</p>
+            <div class="secret"><code x-text="hired.temporary_password"></code>
+              <button type="button" class="btn light sm" @click="navigator.clipboard.writeText(hired.temporary_password); $store.toast.show('Copied')">Copy</button></div>
+          </div>
+        </template>
+        <p class="sub" x-show="hired && !hired.account_created">Their existing account was given the employee role; they sign in with their current password.</p>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null; reload()">Back to list</button>
+          <a class="btn" :href="`/employee.html?id=${hired?.employee.id}`">Open profile</a>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function employeesPage() {
+    return {
+      ...personPicker(),
+      hr, isHR: false, isPayroll: false,
+      items: [], total: 0, page: 1, size: 20, q: '', departmentId: '', status: 'active', loaded: false,
+      departments: [], positions: [],
+      modal: null, form: {}, hired: null, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        const session = Alpine.store('session');
+        this.isHR = session.has('hr');
+        this.isPayroll = session.has('payroll');
+        if (this.isHR || this.isPayroll) Object.assign(this, await hr.orgOptions());
+        await this.load();
+      },
+      async load() {
+        const data = await api.get('/api/employees', {
+          q: this.q, department_id: this.departmentId, status: this.status, page: this.page, size: this.size,
+        });
+        this.items = data.items;
+        this.total = data.total;
+        this.loaded = true;
+      },
+      reload() { this.page = 1; this.load(); },
+      async openHire() {
+        Object.assign(this, await hr.orgOptions()); // fresh open-seat numbers
+        this.error = '';
+        this.pick(null);
+        this.form = { first_name: '', last_name: '', email: '', department_id: '', position_id: '', hire_date: hr.today(), phone: '' };
+        this.modal = 'hire';
+      },
+      async hire() {
+        if (!this.form.position_id) { this.error = 'Choose a department and a position.'; return; }
+        this.error = '';
+        this.busy = true;
+        try {
+          this.hired = await api.post('/api/employees', {
+            first_name: this.form.first_name, last_name: this.form.last_name, email: this.form.email,
+            position_id: Number(this.form.position_id), manager_id: this.picked?.id ?? null,
+            hire_date: this.form.hire_date, phone: this.form.phone || null,
+          });
+          this.modal = 'hired';
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>

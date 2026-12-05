@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My team · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+    .member { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line); text-decoration: none; color: inherit; background: var(--surface); transition: box-shadow .15s; }
+    .member:hover { box-shadow: 0 0 0 1px var(--ink-3); }
+    .member .who { display: flex; gap: 10px; align-items: center; }
+    .member .who b { display: block; font-size: 14px; }
+    .member .who small { color: var(--ink-3); font-size: 12px; }
+    .member .facts { display: flex; gap: 6px; flex-wrap: wrap; }
+    .member .today { font-size: 12.5px; color: var(--ink-3); }
+    .card.dark .stat small { color: #9aa0ab; }
+    .req-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .reason { color: var(--ink-3); font-size: 12.5px; max-width: 260px; }
+  </style>
+</head>
+<body data-page="team" data-roles="manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="teamPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="team ? fmt.date(team.date) : 'Today'"></div><h1>My team</h1></div>
+      <div class="actions"><a class="btn light" href="/leave.html#attendance">Monthly attendance</a></div>
+    </div>
+
+    <div class="empty card" x-show="failed"><b>No team to show</b><span x-text="failed"></span></div>
+
+    <template x-if="team">
+      <div>
+        <div class="bento" style="margin-bottom:14px">
+          <article class="card dark span-4 rise">
+            <div class="card-head"><h3>At work today</h3></div>
+            <div class="stat num"><span x-text="team.present"></span><small x-text="`of ${team.members.length}`"></small></div>
+          </article>
+          <article class="card span-4 rise">
+            <div class="card-head"><h3>On leave today</h3></div>
+            <div class="stat num" x-text="team.on_leave"></div>
+          </article>
+          <article class="card span-4 rise" :class="team.pending_leave_requests && 'blue'">
+            <div class="card-head"><h3>Waiting for you</h3></div>
+            <div class="stat num"><span x-text="team.pending_leave_requests"></span><small x-text="team.pending_leave_requests === 1 ? 'request' : 'requests'"></small></div>
+          </article>
+        </div>
+
+        <!-- Pending leave requests -->
+        <article class="card flush rise" style="margin-bottom:14px" x-show="requests.length">
+          <div class="card-head" style="padding:22px 22px 0"><h3>Leave requests to decide</h3></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Person</th><th>Leave</th><th>Dates</th><th class="num">Days</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="r in requests" :key="r.id">
+                  <tr>
+                    <td><b style="font-weight:600" x-text="r.employee_name"></b><div class="reason" x-text="`asked ${fmt.ago(r.created_at)}`"></div></td>
+                    <td><span x-text="r.leave_type_name"></span><div class="reason" x-show="r.reason" x-text="r.reason"></div></td>
+                    <td class="num" x-text="hr.dateRange(r.start_date, r.end_date)"></td>
+                    <td class="num" x-text="r.days"></td>
+                    <td><div class="req-actions" x-show="r.can_decide">
+                      <button class="btn sm" @click="openDecision(r, true)">Approve</button>
+                      <button class="btn danger sm" @click="openDecision(r, false)">Reject</button>
+                    </div></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <!-- Members -->
+        <article class="card rise">
+          <div class="card-head"><h3 x-text="`Direct reports (${team.members.length})`"></h3></div>
+          <div class="members">
+            <template x-for="m in team.members" :key="m.employee.id">
+              <a class="member" :href="`/employee.html?id=${m.employee.id}`">
+                <div class="who">
+                  <span class="avatar" :style="{ background: fmt.tint(m.employee.full_name) }" x-text="fmt.initials(m.employee.full_name)"></span>
+                  <div><b x-text="m.employee.full_name"></b><small x-text="m.employee.position_title"></small></div>
+                </div>
+                <div class="facts">
+                  <span class="chip" :class="status(m).chip" x-text="status(m).label"></span>
+                  <span class="chip" x-text="LABELS.arrangement[m.arrangement]"></span>
+                  <span class="chip blue" x-show="m.pending_leave_requests" x-text="`${m.pending_leave_requests} pending`"></span>
+                </div>
+                <div class="today" x-text="todayText(m)"></div>
+              </a>
+            </template>
+          </div>
+          <div class="empty" x-show="!team.members.length"><b>Nobody reports to you yet</b><span>HR sets the manager on each employee's profile.</span></div>
+        </article>
+      </div>
+    </template>
+
+    <!-- Decision -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'decision'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="decide" novalidate>
+        <h2 x-text="form.approve ? 'Approve leave' : 'Reject leave'"></h2>
+        <p class="sub" x-text="selected && `${selected.employee_name} · ${selected.leave_type_name} · ${hr.dateRange(selected.start_date, selected.end_date)} (${selected.days} days)`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label>Note to the employee <span class="muted">(optional)</span></label><textarea class="input" rows="2" x-model="form.note"></textarea></div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :class="!form.approve && 'danger'" :disabled="busy" x-text="form.approve ? 'Approve' : 'Reject'"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script>
+  function teamPage() {
+    return {
+      hr, LABELS,
+      team: null, failed: '', requests: [], modal: null, selected: null, form: {}, busy: false, error: '',
+
+      async init() {
+        await window.session;
+        await this.load();
+      },
+      async load() {
+        try {
+          this.team = await api.get('/api/team');
+        } catch (err) {
+          this.failed = err.status === 404 ? 'You do not have an employee record.' : err.message;
+          return;
+        }
+        const ids = new Set(this.team.members.map((m) => m.employee.id));
+        const pending = await api.get('/api/leave/requests', { status: 'pending', size: 100 });
+        this.requests = pending.items.filter((r) => ids.has(r.employee_id));
+      },
+      status(m) {
+        if (m.on_leave) return { label: 'On leave', chip: 'orange' };
+        if (!m.today) return { label: 'Not checked in', chip: '' };
+        if (m.today.check_out) return { label: 'Finished', chip: '' };
+        return { label: 'Working', chip: 'green' };
+      },
+      todayText(m) {
+        if (m.on_leave) return m.on_leave;
+        if (!m.today) return 'No attendance today yet';
+        const out = m.today.check_out ? ` – ${hr.time(m.today.check_out)} (${hr.hours(m.today.worked_hours)})` : ' – now';
+        return `In ${hr.time(m.today.check_in)}${out}`;
+      },
+      openDecision(r, approve) {
+        this.error = '';
+        this.selected = r;
+        this.form = { approve, note: '' };
+        this.modal = 'decision';
+      },
+      async decide() {
+        const verb = this.form.approve ? 'approve' : 'reject';
+        this.busy = true;
+        this.error = '';
+        try {
+          await api.post(`/api/leave/requests/${this.selected.id}/${verb}`, { note: this.form.note || null });
+          Alpine.store('toast').show(this.form.approve ? 'Leave approved' : 'Leave rejected');
+          this.modal = null;
+          this.load();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>
