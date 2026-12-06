@@ -32,6 +32,7 @@ const ICONS = {
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
+  chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
   org: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
 };
 
@@ -92,6 +93,13 @@ const NAV = [
       { key: 'skills', label: 'Skills', href: '/skills.html', icon: 'star', roles: ['employee', 'manager', 'hr'] },
       { key: 'recruitment', label: 'Recruitment', href: '/recruitment.html', icon: 'users', roles: ['recruiter', 'hr', 'manager'] },
       { key: 'competencies', label: 'Competencies', href: '/competencies.html', icon: 'star', roles: ['hr'] },
+    ],
+  },
+  {
+    label: 'Analytics',
+    roles: ['hr', 'executive', 'manager'],
+    items: [
+      { key: 'analytics', label: 'HR dashboard', href: '/analytics.html', icon: 'chart' },
     ],
   },
   {

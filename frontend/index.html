@@ -103,8 +103,17 @@
         </article>
       </template>
 
+      <!-- People analytics (Module 3) -->
+      <template x-if="$store.session.has('hr', 'executive', 'manager')">
+        <article class="card blue soon span-12 rise">
+          <h3>People analytics</h3>
+          <p>Headcount, turnover, absenteeism, hiring, labor costs and productivity, with the departments that need attention.</p>
+          <a class="btn lime" href="/analytics.html" style="align-self:flex-start; margin-top:14px">Open the HR dashboard</a>
+        </article>
+      </template>
+
       <!-- Placeholder for upcoming modules -->
-      <template x-if="!$store.session.has('admin')">
+      <template x-if="!$store.session.has('admin', 'hr', 'executive', 'manager')">
         <article class="card blue soon span-12 rise">
           <h3>Your workspace is almost ready</h3>
           <p>Time off, attendance, payslips and your documents will appear here as soon as your HR team sets up your profile.</p>
