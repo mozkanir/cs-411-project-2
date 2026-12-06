@@ -22,7 +22,7 @@ from app.core_hr.calendar import month_range, overlap, working_days
 from app.core_hr.employees import service as employees
 from app.core_hr.leave import repository as repo
 from app.core_hr.leave.models import LeaveRequest, LeaveStatus, LeaveType
-from app.core_hr.leave.schemas import LeaveBalance, LeaveRequestCreate, LeaveRequestOut
+from app.core_hr.leave.schemas import LeaveBalance, LeavePeriod, LeaveRequestCreate, LeaveRequestOut
 from app.database import utcnow
 from app.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.pagination import PageParams
@@ -116,6 +116,12 @@ def unpaid_days_by_employee(db: Session, year: int, month: int) -> dict[int, int
         common = overlap(r.start_date, r.end_date, first, last)
         totals[r.employee_id] = totals.get(r.employee_id, 0) + working_days(*common)
     return totals
+
+
+def approved_between(db: Session, start: date, end: date) -> list[LeavePeriod]:
+    """Approved leave of every employee that overlaps the period, in one query (Module 3)."""
+    return [LeavePeriod(employee_id=eid, leave_type_code=code, paid=paid, start_date=first, end_date=last)
+            for eid, code, paid, first, last in repo.approved_between(db, start, end)]
 
 
 # ---------- Requests ----------

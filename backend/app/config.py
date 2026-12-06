@@ -100,6 +100,27 @@ class TalentConfig(BaseModel):
         return criteria
 
 
+class AnalyticsTargets(BaseModel):
+    """Targets of the HR analytics dashboard (FR-ANL-08). An indicator above its target is flagged."""
+
+    turnover_rate: float = Field(default=15.0, gt=0)          # % per year, rolling 12 months
+    absenteeism_rate: float = Field(default=3.5, gt=0)        # % of expected working days, per month
+    vacancy_rate: float = Field(default=8.0, gt=0)            # % of planned seats that are empty
+    time_to_hire_days: float = Field(default=30, gt=0)        # application to hire, average
+    overtime_hours_per_employee: float = Field(default=8, gt=0)  # per month
+
+
+class AnalyticsConfig(BaseModel):
+    """Rules of Module 3 – People Analytics (NFR-MOD-03)."""
+
+    trend_months: int = Field(default=12, ge=3, le=24)
+    # Figures about absence, pay and performance are hidden for smaller groups (NFR-PRV-08).
+    min_group_size: int = Field(default=5, ge=1)
+    # Leave types (codes) that count as absence; other approved leave is planned time off.
+    absence_leave_codes: list[str] = Field(default_factory=lambda: ["SICK"])
+    targets: AnalyticsTargets = AnalyticsTargets()
+
+
 class Settings(BaseModel):
     app: AppConfig = AppConfig()
     security: SecurityConfig = SecurityConfig()
@@ -107,6 +128,7 @@ class Settings(BaseModel):
     leave_types: list[LeaveTypeConfig] = Field(default_factory=_default_leave_types)
     payroll: PayrollConfig = PayrollConfig()
     talent: TalentConfig = TalentConfig()
+    analytics: AnalyticsConfig = AnalyticsConfig()
 
     @property
     def frontend_path(self) -> Path:

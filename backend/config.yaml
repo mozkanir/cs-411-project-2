@@ -47,3 +47,15 @@ talent:
   candidate_retention_months: 12     # rejected candidates are anonymized after this period (NFR-PRV-07)
   feedback_anonymity_threshold: 3    # 360-degree results are shown from this many answers (NFR-PRV-06)
   high_potential_min_rating: 4       # minimum performance rating for high potential (FR-TAL-17)
+
+analytics:
+  # Module 3 – People Analytics & Workforce Intelligence (NFR-MOD-03)
+  trend_months: 12                   # default length of the dashboard trends (3–24)
+  min_group_size: 5                  # absence, pay and performance figures of smaller groups are hidden (NFR-PRV-08)
+  absence_leave_codes: [SICK]        # leave that counts as absence; other approved leave is planned time off
+  targets:                           # indicators above their target are flagged on the dashboard (FR-ANL-08)
+    turnover_rate: 15.0              # % per year (rolling 12 months)
+    absenteeism_rate: 3.5            # % of expected working days in a month
+    vacancy_rate: 8.0                # % of planned seats that are empty
+    time_to_hire_days: 30            # average days from application to hire
+    overtime_hours_per_employee: 8   # per month

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core_hr.attendance import repository as repo
 from app.core_hr.attendance.models import Arrangement, AttendanceRecord, WorkArrangement
-from app.core_hr.attendance.schemas import AttendanceDay, AttendanceMonth, TodayStatus
+from app.core_hr.attendance.schemas import AttendanceDay, AttendanceMonth, AttendanceTotals, TodayStatus
 from app.core_hr.calendar import month_range
 from app.core_hr.employees import service as employees
 from app.database import utcnow
@@ -108,6 +108,23 @@ def overtime_by_employee(db: Session, settings: Settings, year: int, month: int)
     for record in repo.all_between(db, start, end):
         totals[record.employee_id] = totals.get(record.employee_id, 0.0) + _hours(record, standard)[1]
     return {employee_id: round(hours, 2) for employee_id, hours in totals.items()}
+
+
+def monthly_totals(db: Session, settings: Settings, start: date, end: date) -> list[AttendanceTotals]:
+    """Days present, worked and overtime hours per employee and month between ``start`` and ``end``.
+
+    Summed in the database with one query per month, so 5,000 employees stay fast (Module 3).
+    """
+    standard = settings.working_time.standard_hours_per_day
+    totals = []
+    year, month = start.year, start.month
+    while date(year, month, 1) <= end:
+        first, last = month_range(year, month)
+        for employee_id, days, worked, overtime in repo.totals_between(db, max(first, start), min(last, end), standard):
+            totals.append(AttendanceTotals(employee_id=employee_id, year=year, month=month, days_present=days,
+                                           worked_hours=round(worked or 0, 2), overtime_hours=round(overtime or 0, 2)))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return totals
 
 
 def correct(db: Session, settings: Settings, actor, employee_id: int, work_date: date,

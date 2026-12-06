@@ -98,3 +98,13 @@ class LeaveRequestOut(BaseModel):
     created_at: datetime
     can_decide: bool = False
     can_cancel: bool = False
+
+
+class LeavePeriod(BaseModel):
+    """An approved leave of one employee, without the reason (Module 3 analytics)."""
+
+    employee_id: int
+    leave_type_code: str
+    paid: bool
+    start_date: date
+    end_date: date

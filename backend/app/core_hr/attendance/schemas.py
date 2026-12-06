@@ -59,3 +59,14 @@ class ArrangementIn(BaseModel):
 class ArrangementOut(BaseModel):
     employee_id: int
     arrangement: Arrangement
+
+
+class AttendanceTotals(BaseModel):
+    """One employee's attendance in one month, summed up (Module 3 analytics)."""
+
+    employee_id: int
+    year: int
+    month: int
+    days_present: int
+    worked_hours: float
+    overtime_hours: float

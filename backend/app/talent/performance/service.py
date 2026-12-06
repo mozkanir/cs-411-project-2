@@ -230,6 +230,12 @@ def goal_progress(db: Session, cycle_id: int) -> dict[int, int]:
     return {eid: weighted_progress(goals) for eid, goals in by_employee.items()}
 
 
+def current_goal_progress(db: Session) -> tuple[str | None, dict[int, int]]:
+    """The open review cycle that started last and the weighted goal progress per employee in it (Module 3)."""
+    cycle = next((c for c in repo.cycles(db) if c.status == CycleStatus.OPEN), None)
+    return (cycle.name, goal_progress(db, cycle.id)) if cycle else (None, {})
+
+
 # ---------- Reviews (FR-TAL-10) ----------
 
 def _review_out(db: Session, user, review: Review, relation: str) -> ReviewOut:

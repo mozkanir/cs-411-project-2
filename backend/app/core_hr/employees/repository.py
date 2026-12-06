@@ -107,6 +107,17 @@ def employed_between(db: Session, start, end) -> list[Employee]:
     ).order_by(Employee.id)).all())
 
 
+def workforce_between(db: Session, start, end):
+    """Employment facts (no personal data) of everyone who worked between ``start`` and ``end``, as rows."""
+    return db.execute(select(
+        Employee.id, Employee.department_id, Employee.position_id, Employee.manager_id, Employee.hire_date,
+        Employee.termination_date, Employee.termination_reason, Employee.birth_date, Employee.status,
+    ).where(
+        Employee.hire_date <= end,
+        or_(Employee.termination_date.is_(None), Employee.termination_date >= start),
+    ).order_by(Employee.id)).all()
+
+
 def contracts_overlapping(db: Session, start, end) -> list[Contract]:
     return list(db.scalars(select(Contract).where(
         Contract.start_date <= end, or_(Contract.end_date.is_(None), Contract.end_date >= start),

@@ -13,6 +13,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 
+from app.analytics.business import router as business_router
+from app.analytics.dashboard import router as analytics_router
 from app.config import Settings, get_settings
 from app.core_hr.attendance import router as attendance_router
 from app.core_hr.employees import router as employees_router
@@ -107,6 +109,9 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.include_router(performance_router.router)
     app.include_router(learning_router.router)
     app.include_router(career_router.router)
+    # Module 3 – People Analytics & Workforce Intelligence
+    app.include_router(analytics_router.router)
+    app.include_router(business_router.router)
 
     # Static front end, mounted last so that /api routes take precedence.
     if settings.frontend_path.is_dir():

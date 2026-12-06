@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import fold
 from app.pagination import PageParams
 from app.talent.recruitment.models import (
+    HIRED,
     REJECTED,
     Application,
     Interview,
@@ -149,6 +150,25 @@ def rejected_before(db: Session, moment: datetime) -> list[Application]:
 def applications_in(db: Session, start: datetime, end: datetime) -> list[Application]:
     return list(db.scalars(select(Application).where(Application.created_at >= start,
                                                      Application.created_at < end)))
+
+
+def applications_for_analytics(db: Session, start: datetime, end: datetime) -> list[Application]:
+    """Applications received in the period, and older ones hired in it."""
+    return list(db.scalars(select(Application).where(Application.created_at < end, or_(
+        Application.created_at >= start,
+        (Application.stage == HIRED) & (Application.stage_changed_at >= start)))))
+
+
+def stage_changes_of_applications(db: Session, start: datetime, end: datetime) -> list[tuple[int, str]]:
+    """``(application_id, to_stage)`` of the applications returned by ``applications_for_analytics``."""
+    ids = select(Application.id).where(Application.created_at < end, or_(
+        Application.created_at >= start, (Application.stage == HIRED) & (Application.stage_changed_at >= start)))
+    return list(db.execute(select(StageChange.application_id, StageChange.to_stage)
+                           .where(StageChange.application_id.in_(ids))).all())
+
+
+def all_requisitions(db: Session) -> list[JobRequisition]:
+    return list(db.scalars(select(JobRequisition).order_by(JobRequisition.id)))
 
 
 # ---------- Interviews ----------

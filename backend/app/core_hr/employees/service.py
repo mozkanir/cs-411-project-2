@@ -36,6 +36,7 @@ from app.core_hr.employees.schemas import (
     PersonNode,
     QualificationCreate,
     SensitiveData,
+    WorkforceRecord,
 )
 from app.core_hr.organization import service as organization
 from app.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
@@ -173,6 +174,14 @@ def people_chart(db: Session) -> list[PersonNode]:
 def employed_in(db: Session, start: date, end: date) -> list[Employee]:
     """Everyone who worked at least one day in the period; used by payroll."""
     return repo.employed_between(db, start, end)
+
+
+def workforce(db: Session, start: date, end: date) -> list[WorkforceRecord]:
+    """Employment facts of everyone who worked between ``start`` and ``end``, in one query.
+
+    Used by Module 3 (analytics); names, contact data and sensitive fields are not included.
+    """
+    return [WorkforceRecord(**row._mapping) for row in repo.workforce_between(db, start, end)]
 
 
 def contracts_in(db: Session, start: date, end: date) -> dict[int, list[Contract]]:
