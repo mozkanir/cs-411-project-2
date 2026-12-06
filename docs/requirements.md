@@ -78,7 +78,18 @@ Platform requirements are cross-cutting and do not belong to a single feature of
 
 ### 1.4 Module 3 – People Analytics & Workforce Intelligence
 
-*To be defined.*
+Feature 3.2.1 (HR Analytics Dashboard) is implemented; requirements for 3.2.2–3.2.5 will follow. All figures are calculated from live data of the other modules and refer to complete months, except headcount and open requisitions, which are as of today.
+
+| ID | Feature | Requirement | Role |
+|---|---|---|---|
+| FR-ANL-01 | 3.2.1 | HR and executives shall see an HR dashboard for the whole company or one department (with its sub-departments); managers shall see it for their own organization (direct and indirect reports). Every indicator shall show its value, the change against the previous period and a monthly trend over a selectable period of 6, 12 or 24 months. | hr, executive, manager |
+| FR-ANL-02 | 3.2.1 | The dashboard shall show headcount: active employees today, planned seats and the vacancy rate, the headcount at the end of every month, hires and exits per month, and the distribution by tenure, age and work arrangement. | hr, executive, manager |
+| FR-ANL-03 | 3.2.1 | The dashboard shall show employee turnover: the rolling 12-month turnover rate (exits ÷ average headcount), the 12-month retention rate, the share of exits in the first year of employment and the reasons for leaving. | hr, executive, manager |
+| FR-ANL-04 | 3.2.1 | The dashboard shall show absenteeism: the monthly absenteeism rate (days of absence leave such as sick leave, plus working days without a check-in or any leave, divided by the expected working days), and overtime and worked hours per employee from attendance. | hr, executive, manager |
+| FR-ANL-05 | 3.2.1 | The dashboard shall show recruitment performance: open and pending requisitions and open seats, applications and hires per month, the hiring funnel by pipeline stage, average time to hire and time to fill, the share of internal hires and the match score of hired applicants. | hr, executive, manager |
+| FR-ANL-06 | 3.2.1 | The dashboard shall show labor costs from approved payroll runs only: gross pay per month, cost per employee, the share of overtime pay and bonuses, and the cost per employee by department. | hr, executive |
+| FR-ANL-07 | 3.2.1 | Executives and HR shall enter the company's monthly revenue; the dashboard shall show employee productivity as revenue per employee and the labor cost share of revenue, together with average worked hours, goal progress of the open review cycle and the distribution of the latest performance ratings. | executive, hr |
+| FR-ANL-08 | 3.2.1 | The dashboard shall compare indicators with configurable targets, list the indicators and departments that miss their target together with critical positions without a ready successor, show a department table, and export its figures as CSV. | hr, executive, manager |
 
 ### 1.5 Module 4 – AI-Powered HR Experience & Process Automation
 
@@ -113,5 +124,8 @@ Each non-functional requirement belongs to one of the quality attributes in [qua
 | NFR-PERF-03 | Performance | The application list of a requisition shall respond within 1 second for 10,000 applications (paginated, sorted by match score). |
 | NFR-REL-03 | Reliability | A hiring decision shall be atomic: the employee record, the application status, the requisition status and the onboarding checklist shall be saved together or not at all. |
 | NFR-MOD-02 | Modifiability | Pipeline stages, scorecard criteria, the retention period and the high-potential threshold shall be configurable without code changes. |
+| NFR-PRV-08 | Data Privacy | Analytics shall show only aggregated figures, never a value of one person. Absence, pay, overtime and performance figures of groups smaller than 5 employees (configurable) shall be hidden; labor costs and revenue shall be visible only to HR and executives. |
+| NFR-PERF-04 | Performance | The HR dashboard shall respond within 2 seconds for 5,000 employees, for the whole company, a department, a manager's organization and a 24-month period. |
+| NFR-MOD-03 | Modifiability | The dashboard targets, the minimum group size, the leave types that count as absence and the default trend length shall be configurable without code changes. |
 
 *Non-functional requirements for Usability and Interoperability will be added later.*

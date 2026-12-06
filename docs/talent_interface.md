@@ -26,6 +26,8 @@ plain Pydantic schemas (no database objects).
 | Function | Returns |
 |---|---|
 | `recruitment_stats(db, start, end)` | per requisition: applications, hires, days to hire, applications per stage |
+| `application_facts(db, settings, start, end)` | per application received in the period (or hired in it): position, requisition, internal flag, applied and hired dates, furthest stage reached, match score – no personal data (used by the HR dashboard) |
+| `requisition_facts(db)` | every requisition: position, status, seats, filled seats, created and decided dates (used by the HR dashboard) |
 | `register_screener(screener)` | replaces the default rule-based match score (AD-13). `screener` has `score(applicant_skills, required_levels) -> float` between 0 and 100 |
 
 ### `app.talent.performance.service`
@@ -35,6 +37,7 @@ plain Pydantic schemas (no database objects).
 | `latest_ratings(db)` | `{employee_id: final_rating}` from the last completed review (1–5) |
 | `weighted_progress(goals)` / `progress(goal)` | helpers behind `goal_progress` |
 | `goal_progress(db, cycle_id)` | per employee: weighted goal progress in percent |
+| `current_goal_progress(db)` | the name of the open review cycle that started last and `goal_progress` for it (used by the HR dashboard) |
 
 ### `app.talent.learning.service`
 
@@ -83,4 +86,4 @@ Payloads always include `db` and `actor`, like the Core HR events. Subscribe in
 
 - **Module 2 (talent)** owns the data and a simple, explainable rule-based logic: the match score, skill gaps and training recommendations.
 - **Module 4 (ai)** may add AI on top: register an AI screener with `register_screener`, or use `skill_gaps` and `recommend_trainings` in the HR Copilot.
-- **Module 3 (analytics)** reads the bulk functions above for dashboards, skills intelligence and attrition features.
+- **Module 3 (analytics)** reads the bulk functions above for dashboards, skills intelligence and attrition features. The HR dashboard (3.2.1) uses `application_facts`, `requisition_facts`, `latest_ratings`, `current_goal_progress` and `succession_coverage`.

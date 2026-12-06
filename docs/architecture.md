@@ -108,6 +108,21 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 - **Rationale:** Invalid transitions are impossible from any client, including external systems (Reliability, Interoperability). Rules in the service layer cannot be skipped by a new endpoint or page (Security, Data Privacy).
 - **Trade-off:** Changing the stages needs a configuration change and a restart.
 
+### AD-15: Analytics reads live data through services and keeps no copy
+- **Decision:** The `analytics` module owns only the business figures (monthly revenue). Every dashboard request reads the facts it needs through bulk service functions of the other modules (`employees.workforce`, `attendance.monthly_totals`, `leave.approved_between`, `payroll.approved_costs`, `recruitment.application_facts`, …) and computes the indicators from them. Large data (attendance) is summed in the database, so a request makes about a dozen queries whatever the company size.
+- **Rationale:** The dashboard is always current (an approved payroll run or a new hire shows up on the next page load) and there is a single source of truth, with no second copy of personal data to protect (Data Privacy, Reliability). Module boundaries stay intact (AD-3).
+- **Trade-off:** The indicators are recalculated on every request. With aggregate queries this takes under one second for 5,000 employees (NFR-PERF-04); if the data grows further, monthly snapshots could be stored (a pipe-and-filter job, as planned for 3.2.3) without changing the API.
+
+### AD-16: Indicator formulas as pure functions
+- **Decision:** The formulas (headcount on a day, rolling turnover, absenteeism of a person-month, status against a target) live in `analytics/dashboard/kpis.py` and do not touch the database; the service only gathers data and applies the scope and privacy rules. This mirrors the payroll calculator.
+- **Rationale:** Every definition can be tested with a few hand-made records and explained in one place to HR and the Data Protection Officer (Testability, Modifiability).
+- **Trade-off:** The service must turn the other modules' data into the simple inputs the functions expect.
+
+### AD-17: Privacy by aggregation and scope in the analytics service
+- **Decision:** The service decides the scope from the user's roles: HR and executives see the company or a department, a manager only their reporting tree. Labor costs and revenue are shown only to HR and executives. Absence, pay, overtime and performance figures of a group smaller than `min_group_size` (default 5) are replaced by "hidden"; the response never contains a name.
+- **Rationale:** Aggregated figures of a very small group would reveal one person's sick days or salary (NFR-PRV-08). Like AD-14, rules in the service cannot be skipped by a new page or an external client (Data Privacy, Security).
+- **Trade-off:** Small departments see fewer figures; the threshold is configurable (NFR-MOD-03).
+
 ---
 
 ## 3. Module Views
@@ -130,6 +145,7 @@ graph TD
     PLT --> P1[auth] & P2[users] & P3[audit] & P4[notifications] & P5[events]
     CORE --> C1[employees] & C2[organization] & C3[attendance] & C4[payroll] & C5[ess]
     TAL --> T0[competencies] & T1[recruitment] & T2[onboarding] & T3[performance] & T4[learning] & T5[career]
+    ANL --> A1[dashboard] & A2[business]
 ```
 
 | Module | Responsibility |
@@ -151,6 +167,13 @@ The `talent` module (Module 2) is divided into six sub-modules:
 | `talent.performance` | Review cycles, goals, appraisals, 360° feedback, continuous feedback | 2.2.3 | FR-TAL-09…12 |
 | `talent.learning` | Training programs, enrollments, skill gaps, recommendations | 2.2.4 | FR-TAL-14, 15 |
 | `talent.career` | Career paths, potential, 9-box grid, critical positions, successors | 2.2.5 | FR-TAL-16…18 |
+
+The `analytics` module (Module 3) has, so far, two sub-modules for feature 3.2.1:
+
+| Sub-module | Responsibility | Feature | Requirements |
+|---|---|---|---|
+| `analytics.dashboard` | HR dashboard: scope and privacy rules (`service.py`), indicator formulas (`kpis.py`), CSV export; owns no tables (AD-15) | 3.2.1 | FR-ANL-01…06, 08 |
+| `analytics.business` | Monthly business figures (revenue) entered by executives and HR, for productivity | 3.2.1 (later also 3.2.2, 3.2.5) | FR-ANL-07 |
 
 ### 3.2 Uses Style
 
@@ -191,6 +214,21 @@ graph LR
     PERF -. service .-> EMP
     LRN -. "service (qualifications)" .-> EMP
     CAR -. service .-> ORG
+```
+
+The analytics dashboard uses the other modules only through these service functions (AD-3, AD-15). Functions marked *new* were added for Module 3; they return plain records without names or contact data.
+
+```mermaid
+graph LR
+    DASH[analytics.dashboard] --> BUS[analytics.business]
+    DASH -. "workforce (new), viewer_record" .-> EMP[core_hr.employees]
+    DASH -. "list_departments, list_positions, headcount_report" .-> ORG[core_hr.organization]
+    DASH -. "monthly_totals (new), arrangements_by_employee" .-> ATT[core_hr.attendance]
+    DASH -. "approved_between (new)" .-> LEV[core_hr.leave]
+    DASH -. "approved_costs (new)" .-> PAY[core_hr.payroll]
+    DASH -. "application_facts, requisition_facts (new)" .-> REC[talent.recruitment]
+    DASH -. "latest_ratings, current_goal_progress (new)" .-> PERF[talent.performance]
+    DASH -. succession_coverage .-> CAR[talent.career]
 ```
 
 ### 3.3 Layered Style
@@ -601,6 +639,23 @@ erDiagram
     }
 ```
 
+### 3.8 Data Model of Module 3
+
+Analytics owns one table so far; all other figures are read live from Core HR and talent (AD-15).
+
+```mermaid
+erDiagram
+    business_figures {
+        int year
+        int month
+        decimal revenue
+        string note
+        string updated_by_name
+    }
+```
+
+`(year, month)` is unique: one figure per month, which can be corrected later. Revenue is company-wide, so revenue-based indicators exist only for the whole company.
+
 ---
 
 ## 4. Component & Connector Views
@@ -673,6 +728,8 @@ All modules store their data in a single database, which acts as the single sour
 
 *Planned for Module 3: the attrition prediction pipeline (extract → anonymize → build features → train / predict).*
 
+The HR dashboard (3.2.1) already follows the same idea inside one request: *gather* (bulk service calls) → *scope* (company, department or reporting tree) → *aggregate* (per month and department) → *protect* (hide small groups) → *compare* (targets and alerts).
+
 ### 4.5 Hiring Flow (Module 2)
 
 This sequence shows how the components cooperate when a recruiter hires an applicant (FR-TAL-06, AD-9, AD-10). All steps run in one database transaction (NFR-REL-03).
@@ -699,6 +756,32 @@ sequenceDiagram
     EMP->>DB: commit (everything above together)
     REC->>BUS: publish candidate.hired
     API-->>R: 201 Created (employee id)
+```
+
+### 4.6 HR Dashboard Request (Module 3)
+
+How the dashboard is calculated for one request (FR-ANL-01…08, AD-15…17). It only reads, so nothing is locked or written, except the audit entry of a CSV export.
+
+```mermaid
+sequenceDiagram
+    actor U as HR / executive / manager
+    participant API as analytics router
+    participant DSH as dashboard service
+    participant CORE as core_hr services
+    participant TAL as talent services
+    participant BUSF as analytics.business
+    participant K as kpis (pure functions)
+
+    U->>API: GET /api/analytics/dashboard?department_id&months
+    API->>DSH: dashboard(user, department, months)
+    DSH->>CORE: workforce, departments, positions, headcount report
+    DSH->>DSH: scope from roles (company, department or reporting tree)
+    DSH->>CORE: attendance totals per month (summed in SQL), approved leave, approved payroll costs
+    DSH->>TAL: application and requisition facts, ratings, goal progress, succession
+    DSH->>BUSF: revenue by month (HR and executives, whole company)
+    DSH->>K: headcount, turnover, absence, rates, status vs targets
+    DSH->>DSH: hide figures of groups under min_group_size (NFR-PRV-08)
+    API-->>U: 200 dashboard JSON (aggregates only)
 ```
 
 ---
@@ -732,7 +815,7 @@ hrm/
 │   ├── app/              # back-end source code, one package per module
 │   ├── tests/            # automated tests, named after requirement IDs
 │   ├── config.yaml       # business rules and settings
-│   ├── seed.py           # generates demo data
+│   ├── seed*.py          # generate demo data (Core HR, talent, analytics)
 │   ├── pyproject.toml    # Python dependencies, managed with uv
 │   ├── uv.lock           # exact, locked dependency versions
 │   └── requirements.txt  # the same locked versions, for installing with pip
@@ -777,3 +860,6 @@ Dependencies are managed with **uv**. The lock file guarantees that every develo
 | Shared competency catalog (AD-12) | Modifiability |
 | Replaceable screening strategy (AD-13) | Modifiability, Testability |
 | Pipeline state machine and service-layer privacy rules (AD-14) | Reliability, Security, Data Privacy |
+| Analytics reads live data through services, aggregates in SQL (AD-15) | Performance, Reliability, Data Privacy |
+| Indicator formulas as pure functions (AD-16) | Testability, Modifiability |
+| Privacy by aggregation and role-based scope (AD-17) | Data Privacy, Security |
