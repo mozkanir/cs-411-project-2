@@ -1,8 +1,9 @@
-"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02).
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04).
 
 The company is built once for this module with the seed generator: 5,000 employees
-with contracts, salary components, leave and a month of attendance (about 100,000
-check-ins). Skip these slower tests with:  uv run pytest -m "not perf"
+with contracts, salary components, leave, a month of attendance (about 100,000
+check-ins), two years of turnover and recruitment history and business figures.
+Skip these slower tests with:  uv run pytest -m "not perf"
 """
 
 import time
@@ -32,7 +33,7 @@ def company(tmp_path_factory):
     app = create_app(settings=settings, engine=engine)
     with TestClient(app) as client:
         with app.state.database.session_factory() as db:
-            result = populate(db, EMPLOYEES, payroll=False, settings=settings,
+            result = populate(db, EMPLOYEES, payroll=False, settings=settings, history_months=1,
                               password_hash=hash_password(DEMO_PASSWORD, rounds=4))
         yield client, settings, result
     engine.dispose()
@@ -82,3 +83,22 @@ def test_nfr_perf_02_payroll_run_within_thirty_seconds(company):
 
     _response, approve_seconds = timed(lambda: client.post(f"/api/payroll/runs/{run['id']}/approve"))
     assert approve_seconds < 30, f"approval took {approve_seconds:.1f}s"
+
+
+def test_nfr_perf_04_hr_dashboard_within_two_seconds(company):
+    client, _settings, result = company
+    login(client, "hr")
+    departments = client.get("/api/departments").json()
+    checks = {
+        "whole company": {},
+        "one department": {"department_id": departments[3]["id"]},
+        "24 months": {"months": 24},
+    }
+    for name, params in checks.items():
+        response, seconds = timed(lambda p=params: client.get("/api/analytics/dashboard", params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+    login(client, "manager")
+    response, seconds = timed(lambda: client.get("/api/analytics/dashboard"))
+    assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
+    assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
