@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.core_hr.employees.models import Employee, EmploymentStatus, Qualification
+from app.core_hr.employees.models import Employee, EmploymentStatus, JobHistory, Qualification
 from app.core_hr.organization.models import Department, Position
 from app.platform.users.models import User
 from app.talent.competencies.models import Competency, EmployeeCompetency, PositionCompetency
@@ -50,6 +50,8 @@ from app.talent.performance.models import (
 )
 from app.talent.recruitment import screening
 from app.talent.recruitment.models import (
+    HIRED,
+    REJECTED,
     Application,
     Interview,
     InterviewStatus,
@@ -85,6 +87,14 @@ BY_DEPARTMENT = {
     "EXEC": {"Leadership": 5, "Communication": 5, "Financial analysis": 3},
 }
 SENIOR_WORDS = ("Senior", "Lead", "Manager", "Head", "Chief", "Architect")
+
+# Days from application to accepted offer, by department code (past recruitment).
+TIME_TO_HIRE = {"BE": (30, 56), "FE": (28, 50), "QA": (24, 44), "ENG": (40, 70), "SAL": (14, 30), "OPS": (12, 26),
+                "MKT": (20, 38), "FIN": (22, 40), "HR": (20, 36)}
+DEPARTMENT_GOALS = {"SAL": ("Close new deals", 20, "deals"), "OPS": ("Resolve support tickets", 120, "tickets"),
+                    "MKT": ("Launch campaigns", 8, "campaigns"), "FE": ("Ship UI features", 10, "features"),
+                    "QA": ("Automate regression tests", 60, "tests"), "FIN": ("Close the books on time", 6, "months"),
+                    "HR": ("Fill open positions", 12, "hires")}
 
 CANDIDATE_NAMES = [
     "Ayşe Korkmaz", "Burak Şahin", "Ceren Aydın", "Emre Yalçın", "Gizem Arslan", "Hakan Öztürk", "İrem Çelik",
@@ -347,6 +357,9 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
     requisition("Marketing Specialist", 1, RequisitionStatus.REJECTED, manager_user, 30,
                 "Campaign support for Q1.", "No budget until the next planning round.")
 
+    # ----- 5. Past recruitment: most hires of the last two years came through the pipeline -----
+    past_hires = _past_recruitment(db, rng, required, recruiter_user, hr_user, password_hash, today,
+                                   set(demo.values()))
     db.commit()
 
     # ----- Performance: a closed cycle with final ratings and an open one in progress -----
@@ -404,6 +417,11 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
         goal(e, "Close support tickets", "kpi", 1, target=40, current_value=rng.randint(10, 45), unit="tickets")
     if employee_record:
         goal(employee_record, "Mentor a junior developer", "kpi", 1, target=12, current_value=7, unit="sessions")
+    for e in employees:  # one department KPI for the other teams, so goal progress is visible company-wide
+        kpi = DEPARTMENT_GOALS.get(codes[e.department_id])
+        if kpi and e.manager_id and e not in team:
+            title, target, unit = kpi
+            goal(e, title, "kpi", 1, target=target, current_value=round(target * rng.uniform(0.25, 1.05)), unit=unit)
 
     # 360 feedback for the demo employee: four answers, so the results are visible.
     if employee_record:
@@ -566,4 +584,154 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
             "trainings": len(programs), "enrollments": enrollments, "career_paths": paths,
             "potential_ratings": len(potentials),
             "checklists": checklists,
-            "applications": db.query(Application).count(), "candidate": DEMO_CANDIDATE[0]}
+            "applications": db.query(Application).count(), "candidate": DEMO_CANDIDATE[0],
+            "past_hires": past_hires}
+
+
+def _past_recruitment(db: Session, rng, required: dict[int, dict[int, int]], recruiter: User, hr: User,
+                      password_hash: str, today: date, demo_emails: set[str]) -> int:
+    """Closed requisitions and postings for most hires of the last two years, with the hired application
+    (the employee's own account) and rejected applicants at every stage. Two senior employees were
+    promoted through internal postings. Gives Module 3 its recruitment history (time to hire, funnel)."""
+    utc = timezone.utc
+    departments = {d.id: d for d in db.scalars(select(Department))}
+    positions = {p.id: p for p in db.scalars(select(Position))}
+    people = list(db.scalars(select(Employee)))
+    by_id = {e.id: e for e in people}
+    users = {u.id: u for u in db.scalars(select(User))}
+
+    def at(day: date, hour: int = 10) -> datetime:
+        return datetime(day.year, day.month, day.day, hour, rng.randint(0, 59), tzinfo=utc)
+
+    firsts = [n.split()[0] for n in CANDIDATE_NAMES]
+    lasts = [n.split()[1] for n in CANDIDATE_NAMES]
+    pool: list[User] = []
+
+    def candidates(count: int, joined: date) -> list[User]:
+        while len(pool) < 160:
+            first, last = rng.choice(firsts), rng.choice(lasts)
+            email = f"{first}.{last}{len(pool) + 1}@mail.com".lower().translate(str.maketrans("çğıöşüİ", "cgiosui"))
+            user = User(email=email, full_name=f"{first} {last}", password_hash=password_hash, is_active=True,
+                        created_at=at(joined - timedelta(days=5)))
+            user.set_roles(["candidate"])
+            db.add(user)
+            pool.append(user)
+        db.flush()
+        return rng.sample(pool, count)
+
+    def application(post, user, position_id, stage, applied, until, employee=None) -> None:
+        """An application that reached ``stage`` (an open stage before rejection, or hired) by ``until``."""
+        bias = 1 if stage in ("offer", HIRED) else 0 if stage == "interview" else -1
+        need = required[position_id]
+        skills = {c: max(1, min(5, lvl + bias + rng.choice([-1, 0, 0, 1]))) for c, lvl in need.items()
+                  if rng.random() > 0.15}
+        path = ["applied", "screening", "interview", "offer"]
+        steps = path if stage == HIRED else path[:path.index(stage) + 1]
+        app = Application(posting_id=post.id, applicant_user_id=user.id, employee_id=employee.id if employee else None,
+                          full_name=user.full_name, email=user.email, skills=json.dumps(
+                              [{"competency_id": c, "level": lvl} for c, lvl in skills.items()]),
+                          match_score=screening.score(skills, need), stage=REJECTED if stage != HIRED else HIRED,
+                          created_at=applied, updated_at=until, stage_changed_at=until)
+        db.add(app)
+        db.flush()
+        span = (until - applied) / (len(steps) + 1)
+        previous = None
+        for i, step in enumerate(steps):
+            moment = applied + span * i
+            db.add(StageChange(application_id=app.id, from_stage=previous, to_stage=step,
+                               changed_by_id=user.id if i == 0 else recruiter.id,
+                               changed_by_name=user.full_name if i == 0 else recruiter.full_name,
+                               created_at=moment, updated_at=moment))
+            previous = step
+        note = "Offer accepted" if stage == HIRED else rng.choice(
+            ["Skills do not match the role", "Salary expectation too high", "Another candidate was a better fit",
+             "Withdrew the application"])
+        db.add(StageChange(application_id=app.id, from_stage=previous, to_stage=app.stage, changed_by_id=recruiter.id,
+                           changed_by_name=recruiter.full_name, note=note, created_at=until, updated_at=until))
+
+    def opening(position, hires: list[tuple[Employee, date, date]], visibility: str, reason: str, manager) -> None:
+        """A closed requisition and posting; ``hires`` holds (employee, applied on, offer accepted on)."""
+        first_applied = min(a for _e, a, _h in hires)
+        last_hired = max(h for _e, _a, h in hires)
+        posted = first_applied - timedelta(days=rng.randint(2, 8))
+        decided = posted - timedelta(days=rng.randint(1, 3))
+        created = decided - timedelta(days=rng.randint(1, 6))
+        requester = users[manager.user_id] if manager else hr
+        req = JobRequisition(
+            position_id=position.id, position_title=position.title,
+            department_name=departments[position.department_id].name, seats=len(hires), filled=len(hires),
+            status=RequisitionStatus.CLOSED, reason=reason, hiring_manager_id=manager.id if manager else None,
+            requested_by_id=requester.id, requested_by_name=requester.full_name, decided_by_name=hr.full_name,
+            decided_at=at(decided, 15), created_at=at(created), updated_at=at(last_hired))
+        db.add(req)
+        db.flush()
+        post = JobPosting(requisition_id=req.id, position_id=position.id, title=position.title,
+                          department_name=req.department_name, location=rng.choice(["Ankara", "İstanbul", "Hybrid"]),
+                          description=f"Join our {req.department_name} team as {position.title}.",
+                          employment_type="Full-time", visibility=visibility, status=PostingStatus.CLOSED,
+                          closes_on=last_hired, created_at=at(posted, 9), updated_at=at(last_hired))
+        db.add(post)
+        db.flush()
+        for employee, applied, hired_on in hires:
+            application(post, users[employee.user_id], position.id, HIRED, at(applied, 9), at(hired_on, 16),
+                        employee if visibility == "internal" else None)
+        if visibility == "internal":
+            return
+        span = max((last_hired - posted).days - 3, 2)
+        stages = ["applied", "screening", "interview", "offer"]
+        for user in candidates(len(hires) * rng.randint(5, 11), posted):
+            applied = posted + timedelta(days=rng.randint(1, span))
+            stage = rng.choices(stages, weights=[40, 32, 21, 7])[0]
+            until = applied + timedelta(days=rng.randint(3, 6) * (1 + stages.index(stage)))
+            until = max(min(until, last_hired + timedelta(days=2)), applied)
+            application(post, user, position.id, stage, at(applied, 11), at(until, 17))
+
+    # External hires: hires of the last two years, grouped per position when they start close together.
+    hired = sorted((e for e in people if e.manager_id and today - timedelta(days=730) <= e.hire_date < today
+                    and e.email not in demo_emails), key=lambda e: e.hire_date)
+    groups: list[list[Employee]] = []
+    current: dict[int, list[Employee]] = {}
+    for e in hired:
+        if rng.random() < 0.2:  # hired directly by HR, without a posting
+            continue
+        group = current.get(e.position_id)
+        if group and (e.hire_date - group[0].hire_date).days <= 45 and len(group) < 4:
+            group.append(e)
+        else:
+            current[e.position_id] = group = [e]
+            groups.append(group)
+    count = 0
+    for group in groups:
+        position = positions[group[0].position_id]
+        low, high = TIME_TO_HIRE.get(departments[position.department_id].code, (20, 40))
+        if group[0].hire_date < today - timedelta(days=365):
+            low, high = low + 5, high + 12  # hiring was slower a year earlier
+        hires = []
+        for e in group:
+            accepted = e.hire_date - timedelta(days=rng.randint(7, 14))
+            hires.append((e, accepted - timedelta(days=rng.randint(low, high)), accepted))
+        opening(position, hires, rng.choice(["external", "both", "both"]), rng.choice(
+            ["Team growth", "Replacement for a colleague who left", "New project", "Customer demand"]),
+            by_id.get(group[0].manager_id))
+        count += len(group)
+
+    # Internal promotions: two senior employees moved up through an internal posting.
+    seniors = [e for e in people if e.status == EmploymentStatus.ACTIVE and e.email not in demo_emails
+               and positions[e.position_id].title.startswith("Senior ") and e.hire_date < today - timedelta(days=500)]
+    for e in rng.sample(seniors, min(2, len(seniors))):
+        position = positions[e.position_id]
+        junior = next((p for p in positions.values() if p.department_id == position.department_id
+                       and p.title == position.title.replace("Senior ", "")), None)
+        row = db.scalar(select(JobHistory).where(JobHistory.employee_id == e.id, JobHistory.end_date.is_(None)))
+        if junior is None or row is None:
+            continue
+        promoted = today - timedelta(days=rng.randint(60, 300))
+        row.position_id, row.end_date = junior.id, promoted - timedelta(days=1)
+        db.add(JobHistory(employee_id=e.id, department_id=e.department_id, position_id=position.id,
+                          manager_id=e.manager_id, start_date=promoted, reason="Position change"))
+        accepted = promoted - timedelta(days=rng.randint(7, 12))
+        opening(position, [(e, accepted - timedelta(days=rng.randint(15, 25)), accepted)], "internal",
+                "Promotion opportunity for the team", by_id.get(e.manager_id))
+        count += 1
+    db.flush()
+    return count
