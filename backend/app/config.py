@@ -146,6 +146,26 @@ class AttritionConfig(BaseModel):
         return value
 
 
+class SkillsConfig(BaseModel):
+    """Skills and talent intelligence (feature 3.2.4, NFR-MOD-06)."""
+
+    ready_now: int = Field(default=90, ge=50, le=100)         # readiness % from which a person is ready now for a role
+    ready_soon: int = Field(default=70, ge=30, le=100)        # … ready after some development
+    expert_level: int = Field(default=4, ge=2, le=5)          # level from which a person is an expert (bench, mentors)
+    min_experts: int = Field(default=2, ge=1)                 # fewer experts in a needed competency = thin bench
+    shortage_coverage: float = Field(default=75, gt=0, le=100)  # % of the people who need a skill reaching the level
+    target_readiness: float = Field(default=85, gt=0, le=100)  # average role readiness the company aims for
+    stale_months: int = Field(default=12, ge=1, le=60)        # an older assessment is flagged as out of date
+    max_matches: int = Field(default=25, ge=5, le=200)        # people listed per role
+
+    @field_validator("ready_soon")
+    @classmethod
+    def _bands(cls, value, info):
+        if value >= info.data.get("ready_now", 101):
+            raise ValueError("ready_soon must be below ready_now")
+        return value
+
+
 class AnalyticsConfig(BaseModel):
     """Rules of Module 3 – People Analytics (NFR-MOD-03)."""
 
@@ -157,6 +177,7 @@ class AnalyticsConfig(BaseModel):
     targets: AnalyticsTargets = AnalyticsTargets()
     planning: PlanningConfig = PlanningConfig()
     attrition: AttritionConfig = AttritionConfig()
+    skills: SkillsConfig = SkillsConfig()
 
 
 class Settings(BaseModel):

@@ -10,6 +10,8 @@ Access:
   assessed by HR or the employee's direct manager (not by the employee).
 """
 
+from datetime import date, datetime
+
 from sqlalchemy.orm import Session
 
 from app.core_hr.employees import service as employees
@@ -131,6 +133,20 @@ def all_employee_levels(db: Session) -> dict[int, dict[int, int]]:
     for r in repo.all_employee_levels(db):
         result.setdefault(r.employee_id, {})[r.competency_id] = r.level
     return result
+
+
+def all_required_levels(db: Session) -> dict[int, dict[int, int]]:
+    """``{position_id: {competency_id: required_level}}`` of every position, in one query (Module 3)."""
+    result: dict[int, dict[int, int]] = {}
+    for r in repo.all_position_requirements(db):
+        result.setdefault(r.position_id, {})[r.competency_id] = r.required_level
+    return result
+
+
+def assessed_on(db: Session) -> dict[int, date]:
+    """``{employee_id: day of the latest assessment}``, in one query (Module 3: how current the levels are)."""
+    return {employee_id: (at.date() if isinstance(at, datetime) else at)
+            for employee_id, at in repo.latest_assessments(db) if at is not None}
 
 
 def employee_profile(db: Session, user, employee_id: int) -> list[LevelOut]:

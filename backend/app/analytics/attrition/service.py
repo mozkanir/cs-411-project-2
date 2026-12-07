@@ -159,6 +159,18 @@ def train(db: Session, settings: Settings, actor, as_of: date | None = None, not
     return _run_out(run, settings)
 
 
+def current_levels(db: Session) -> dict[int, str] | None:
+    """``{employee_id: "low" | "medium" | "high"}`` from the active run, for people still employed and not
+    leaving, or None without a trained model (used by skills intelligence, 3.2.4). Callers decide who may
+    see a level (AD-21)."""
+    run = repo.active_run(db)
+    if run is None:
+        return None
+    today = _today()
+    live = {r.id for r in employees.workforce(db, today, today) if _employed_on(r, today) and not r.termination_date}
+    return {s.employee_id: s.level for s in repo.scores(db, run.id) if s.employee_id in live}
+
+
 def _new_high_risk_by_manager(db: Session, scores, old_levels: dict[int, str]) -> dict[int, int]:
     """{manager's user id: number of their direct reports who became high risk with this run}."""
     new = [s.employee_id for s in scores if s.level == "high" and old_levels.get(s.employee_id) != "high"]

@@ -133,6 +133,50 @@ def _required(position: Position, department_code: str) -> dict[str, int]:
     return levels
 
 
+def _skills_story(employees, positions, codes, required, cid, stars, today):
+    """Shape the assessed levels so that skills intelligence (Module 3, 3.2.4) has a story to tell. Uses its
+    own random stream, so every other generated value stays the same.
+
+    - Sales lost many people (see ``seed.py``); the newer sales staff negotiate below their role's level.
+    - Cloud & DevOps is scarce: Engineering needs it, few have it (a strategic target in ``seed_analytics``).
+    - Employment law has one expert, the Head of People & Culture, and no training develops it.
+    - System design has three experts (level 5): the Head of Engineering, one Software Architect and the senior backend
+      developer of the retention story (3.2.3), who has a high attrition risk and is the best internal match
+      for the open Engineering Manager job.
+    """
+    skill_rng = random.Random(len(employees) * 13 + 5)
+    titles = {p.id: p.title for p in positions}
+    cloud, nego, law, design = (cid["Cloud & DevOps"], cid["Negotiation"], cid["Employment law"],
+                                cid["System design"])
+    architects = sorted(e.id for e in employees if titles[e.position_id] == "Software Architect")
+    design_experts = set(stars) | set(architects[:1]) | {e.id for e in employees
+                                                        if titles[e.position_id] == "Head of Engineering"}
+
+    def shape(employee, levels: dict[int, int]) -> None:
+        code, title = codes[employee.department_id], titles[employee.position_id]
+        need = required.get(employee.position_id, {})
+        if code == "SAL" and nego in need and (today - employee.hire_date).days < 540 and skill_rng.random() < 0.8:
+            levels[nego] = max(1, need[nego] - skill_rng.choice([1, 1, 2]))
+        if employee.id in stars:
+            pass
+        elif cloud in need:
+            if skill_rng.random() < 0.55:
+                levels[cloud] = max(1, min(levels[cloud], 2))
+        elif code in ("BE", "FE", "QA") and skill_rng.random() < 0.45:
+            levels[cloud] = skill_rng.choice([1, 2, 2, 3])
+        if law in levels and title != "Head of People & Culture":
+            levels[law] = min(levels[law], 3)
+        if employee.id in design_experts:
+            levels[design] = 5
+        elif design in levels:
+            levels[design] = min(levels[design], 3)
+        if employee.id in stars:  # a top backend developer who could lead a team
+            levels.update({cid["Python"]: 5, cid["SQL"]: 4, cid["Leadership"]: 4, cid["Communication"]: 4,
+                           cloud: 3})
+
+    return shape
+
+
 def populate(db: Session, rng, settings: Settings | None, password_hash: str, demo: dict[str, str],
              propensity: dict[int, float] | None = None, stars: set[int] | None = None) -> dict:
     """``demo`` maps demo roles to emails (from ``seed.DEMO_ACCOUNTS``). ``propensity`` (employee → 0…1,
@@ -169,13 +213,16 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
     users = {u.id: u for u in db.scalars(select(User))}
     employees = list(db.scalars(select(Employee).where(Employee.status == EmploymentStatus.ACTIVE)))
     by_id = {e.id: e for e in employees}
+    story = _skills_story(employees, positions, codes, required, cid, stars, today)
     assessed = 0
     for employee in employees:
         manager = by_id.get(employee.manager_id)
-        levels = {c: max(1, min(5, lvl + rng.choice([-2, -1, -1, 0, 0, 0, 1])))
+        # Most people meet most requirements of their role (the 7-way draw keeps the random stream unchanged).
+        levels = {c: max(1, min(5, lvl + rng.choice([-1, 0, 0, 0, 0, 1, 1])))
                   for c, lvl in required.get(employee.position_id, {}).items()}
         for extra in rng.sample(list(cid.values()), 2):
             levels.setdefault(extra, rng.randint(1, 4))
+        story(employee, levels)
         for competency_id, level in levels.items():
             db.add(EmployeeCompetency(
                 employee_id=employee.id, competency_id=competency_id, level=level,

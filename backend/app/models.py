@@ -23,3 +23,4 @@ from app.talent.career import models as career_models  # noqa: F401
 from app.analytics.business import models as business_models  # noqa: F401
 from app.analytics.planning import models as planning_models  # noqa: F401
 from app.analytics.attrition import models as attrition_models  # noqa: F401
+from app.analytics.skills import models as skills_models  # noqa: F401

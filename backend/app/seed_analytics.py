@@ -18,8 +18,13 @@ What it creates:
   last month (archived, so risks have a "before") and one as of today, and retention actions for some
   people at high risk: planned, overdue, done and cancelled. The senior backend developer of the
   retention story (see ``seed.py``) has no action yet: in the demo the manager plans one.
+- Skills intelligence (3.2.4, ``skills``): strategic skill targets (Cloud & DevOps behind, React in Frontend on
+  track thanks to approved trainings, Negotiation in Sales behind, Leadership met), approved enrollments that
+  count as "in training", a role suggestion made by HR, people hired in the last weeks who are not assessed
+  yet and some assessments older than a year. The levels themselves are shaped in ``seed_talent``.
 """
 
+import random
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -32,11 +37,15 @@ from app.analytics.business.models import BusinessFigure
 from app.analytics.dashboard.kpis import Timeline, bounds, last_months
 from app.analytics.planning.forecast import next_months
 from app.analytics.planning.models import PlanStatus, PlanTarget, WorkforcePlan
+from app.analytics.skills import matching
+from app.analytics.skills.models import RoleSuggestion, SkillTarget
 from app.config import Settings
 from app.core_hr.employees.models import Contract, Employee, EmploymentStatus, JobHistory
 from app.core_hr.organization.models import Department, Position
 from app.errors import ValidationFailed
 from app.platform.users.models import User
+from app.talent.competencies.models import Competency, EmployeeCompetency, PositionCompetency
+from app.talent.learning.models import Enrollment, EnrollmentStatus, TrainingProgram
 
 REVENUE_PER_EMPLOYEE = 205_000  # a month, two years ago
 GROWTH = 1.006
@@ -204,3 +213,110 @@ def retention(db: Session, settings: Settings, today: date, star_id: int | None)
     db.commit()
     return {"attrition_runs": 2, "retention_actions": count,
             "high_risk": sum(1 for s in scores if s.level == "high")}
+
+
+def skills(db: Session, today: date, seed: int = 411) -> dict:
+    """Skill targets, enrollments in progress, a role suggestion and the age of assessments (3.2.4)."""
+    rng = random.Random(seed * 5 + 1)  # own stream: the other demo data stays the same
+    names = {c.name: c.id for c in db.scalars(select(Competency))}
+    if not names:
+        return {"skill_targets": 0, "role_suggestions": 0}
+    hr = db.scalar(select(User).where(User.email == "hr@hrm.demo"))
+    executive = db.scalar(select(User).where(User.email == "executive@hrm.demo"))
+    now = datetime.now(timezone.utc)
+    active = list(db.scalars(select(Employee).where(Employee.status == EmploymentStatus.ACTIVE,
+                                                    Employee.hire_date <= today).order_by(Employee.id)))
+    code_of = {d.id: d.code for d in db.scalars(select(Department))}
+    title_of = {p.id: p.title for p in db.scalars(select(Position))}
+    rows = list(db.scalars(select(EmployeeCompetency)))
+    levels: dict[int, dict[int, EmployeeCompetency]] = {}
+    for r in rows:
+        levels.setdefault(r.employee_id, {})[r.competency_id] = r
+
+    def level(e, name) -> int:
+        row = levels.get(e.id, {}).get(names[name])
+        return row.level if row else 0
+
+    # People who joined in the last ten weeks have not been assessed yet; some older assessments are out of date.
+    unassessed = 0
+    for e in active:
+        if (today - e.hire_date).days < 75 and e.id in levels:
+            for row in levels.pop(e.id).values():
+                db.delete(row)
+            unassessed += 1
+    for e in active:
+        if e.id in levels and (today - e.hire_date).days > 900 and rng.random() < 0.09:
+            stamp = now - timedelta(days=rng.randint(400, 620))
+            for row in levels[e.id].values():
+                row.created_at = row.updated_at = stamp
+
+    # Enrollments in progress: they count toward the targets as "in training".
+    programs = {p.title: p for p in db.scalars(select(TrainingProgram))}
+    taken = {(x.program_id, x.employee_id) for x in db.scalars(select(Enrollment))}
+    managers = {e.id: e for e in active}
+    users = {u.id: u.full_name for u in db.scalars(select(User))}
+
+    def enroll(title, people, count):
+        program = programs.get(title)
+        added = 0
+        for e in people:
+            if added >= count or program is None or (program.id, e.id) in taken:
+                continue
+            boss = managers.get(e.manager_id)
+            db.add(Enrollment(program_id=program.id, employee_id=e.id, employee_name=f"{e.first_name} {e.last_name}",
+                              status=EnrollmentStatus.APPROVED, created_at=now - timedelta(days=rng.randint(4, 20)),
+                              decided_by_name=users.get(boss.user_id) if boss else "HR",
+                              decided_at=now - timedelta(days=rng.randint(1, 3))))
+            taken.add((program.id, e.id))
+            added += 1
+        return added
+
+    engineers = [e for e in active if code_of[e.department_id] in ("ENG", "BE") and 0 < level(e, "Cloud & DevOps") < 3]
+    frontend = [e for e in active if code_of[e.department_id] == "FE" and level(e, "React") == 3]
+    sellers = [e for e in active if code_of[e.department_id] == "SAL" and 0 < level(e, "Negotiation") < 4]
+    enroll("Cloud & DevOps foundations", engineers, 3)
+    in_react = enroll("React in depth", frontend, 3)
+    enroll("Negotiation skills", sellers, 2)
+    db.flush()
+
+    # Strategic skill targets, set by the CEO and HR.
+    def count(name, minimum, codes=None):
+        return sum(1 for e in active if level(e, name) >= minimum and (codes is None or code_of[e.department_id] in codes))
+
+    departments = {d.code: d.id for d in db.scalars(select(Department))}
+    quarter_end = bounds(next_months(today, 4)[3])[1]  # the end of the month three months from now
+    targets = [
+        ("Cloud & DevOps", 3, count("Cloud & DevOps", 3) + 12, quarter_end, None, executive,
+         "The new product runs on our own cloud platform: every Engineering team needs people who can run it."),
+        ("React", 4, count("React", 4, ["FE"]) + max(1, in_react - 1), today + timedelta(days=180), "FE", hr,
+         "The design system rewrite needs advanced React in the Frontend team."),
+        ("Negotiation", 4, max(12, count("Negotiation", 4, ["SAL"]) + 6), today + timedelta(days=150), "SAL", executive,
+         "Enterprise deals need experienced negotiators; the new sales staff are still learning."),
+        ("Leadership", 3, max(1, count("Leadership", 3) - 6), today + timedelta(days=240), None, hr,
+         "Enough people ready to lead a team as the company grows."),
+    ]
+    for name, minimum, needed, due, code, author, note in targets:
+        db.add(SkillTarget(competency_id=names[name], level=minimum, people_needed=needed, due_date=due,
+                           department_id=departments[code] if code else None, note=note,
+                           created_by_name=author.full_name if author else "HR",
+                           created_at=now - timedelta(days=rng.randint(10, 40))))
+
+    # HR suggested the Sales Manager role to the Account Executive who fits it best.
+    suggestions = 0
+    manager_position = db.scalar(select(Position).where(Position.title == "Sales Manager"))
+    if manager_position is not None and hr is not None:
+        required = {r.competency_id: r.required_level for r in db.scalars(
+            select(PositionCompetency).where(PositionCompetency.position_id == manager_position.id))}
+        pool = [e for e in active if title_of[e.position_id] == "Account Executive" and e.id in levels
+                and not e.termination_date]
+        best = max(pool, key=lambda e: matching.fit(required, {c: r.level for c, r in levels[e.id].items()}).readiness,
+                   default=None)
+        if best is not None:
+            readiness = matching.fit(required, {c: r.level for c, r in levels[best.id].items()}).readiness
+            db.add(RoleSuggestion(employee_id=best.id, position_id=manager_position.id, readiness=readiness,
+                                  note="Strong results this year; ready to lead the new enterprise team.",
+                                  created_by_id=hr.id, created_by_name=hr.full_name,
+                                  created_at=now - timedelta(days=20)))
+            suggestions = 1
+    db.commit()
+    return {"skill_targets": len(targets), "role_suggestions": suggestions, "unassessed": unassessed}

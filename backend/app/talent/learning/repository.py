@@ -47,3 +47,12 @@ def seats_taken(db: Session, program_id: int) -> int:
     return db.scalar(select(func.count()).select_from(Enrollment).where(
         Enrollment.program_id == program_id,
         Enrollment.status.in_((EnrollmentStatus.APPROVED, EnrollmentStatus.COMPLETED))))
+
+
+def open_enrollments(db: Session, program_ids: list[int]) -> list[Enrollment]:
+    """Requested and approved enrollments of the programs, without a limit (Module 3)."""
+    if not program_ids:
+        return []
+    return list(db.scalars(select(Enrollment).where(
+        Enrollment.program_id.in_(program_ids),
+        Enrollment.status.in_((EnrollmentStatus.REQUESTED, EnrollmentStatus.APPROVED)))))

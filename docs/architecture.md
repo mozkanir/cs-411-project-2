@@ -143,6 +143,16 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 - **Rationale:** A predicted resignation could harm a person if it were visible to the wrong people or used for decisions about them (KVKK / GDPR, stakeholder 9). Leaving out protected attributes and the department keeps the model from explaining risk with who someone is instead of what can be changed (Data Privacy, Security).
 - **Trade-off:** The model cannot use some predictive information, and executives see risk only in aggregate.
 
+### AD-22: Skills intelligence calculated live from the shared catalog with an explainable readiness score (3.2.4)
+- **Decision:** `analytics.skills` reads the competency catalog, the required levels of every position and the assessed levels of every person through new bulk functions of `talent.competencies` (`all_required_levels`, `all_employee_levels`, `assessed_on`), open trainings and their participants through `talent.learning.program_facts`, and computes everything on each request with pure functions in `analytics/skills/matching.py`, like the dashboard (AD-15, AD-16). A person's fit to a role is the *readiness* of the talent module (the share of the required levels held, AD-12), so the career page, the skills page and the matching agree. Gaps, coverage, experts, bench strength, the gap levels a training closes and the progress of targets are each one rule. Matching does not propose moves to a lower grade.
+- **Rationale:** Levels change whenever a manager assesses someone or a training is completed; reading them live keeps one source of truth with no copy of personal data (Reliability, Data Privacy). A transparent score lets HR explain to an employee and a manager why a role fits and what is missing, which an embedding or a learned ranking could not (Usability, Testability). A company of a few hundred people has no history of "successful moves" to learn from.
+- **Trade-off:** The score weighs every required competency equally and ignores experience in the role; levels have no history, so skill gaps have no trend yet. Module 4 can register a learned matcher later behind the same functions, like the screener (AD-13).
+
+### AD-23: Skill targets and role suggestions are stored decisions; matches are suggestions under human oversight (3.2.4)
+- **Decision:** `analytics.skills` owns two tables: *skill targets* (future demand for a competency, set by HR or an executive, audited) and *role suggestions* (HR or the direct manager pointed an employee to a role). Everything else is calculated. The privacy rules of AD-17 and AD-21 apply: aggregates for HR, executives and managers with small groups hidden; names only for HR and direct managers; an attrition risk level next to a name only for HR; views of names and exports audited. A suggestion notifies the employee through the event bus (`role.suggested`); the employee decides whether to apply through the internal job posting (AD-11).
+- **Rationale:** A target is a decision with an owner and a due date, like a workforce plan (AD-19); recording suggestions prevents repeated nudges and leaves an audit trail (Accountability, Security). Keeping the decision with people avoids automated decisions about careers (KVKK / GDPR, stakeholder 9) while still turning the analysis into action (Usability).
+- **Trade-off:** Suggestions have no status (accepted or declined); the outcome is visible only through the recruitment pipeline.
+
 ---
 
 ## 3. Module Views
@@ -165,7 +175,7 @@ graph TD
     PLT --> P1[auth] & P2[users] & P3[audit] & P4[notifications] & P5[events]
     CORE --> C1[employees] & C2[organization] & C3[attendance] & C4[payroll] & C5[ess]
     TAL --> T0[competencies] & T1[recruitment] & T2[onboarding] & T3[performance] & T4[learning] & T5[career]
-    ANL --> A1[dashboard] & A2[business] & A3[planning] & A4[attrition]
+    ANL --> A1[dashboard] & A2[business] & A3[planning] & A4[attrition] & A5[skills]
 ```
 
 | Module | Responsibility |
@@ -188,7 +198,7 @@ The `talent` module (Module 2) is divided into six sub-modules:
 | `talent.learning` | Training programs, enrollments, skill gaps, recommendations | 2.2.4 | FR-TAL-14, 15 |
 | `talent.career` | Career paths, potential, 9-box grid, critical positions, successors | 2.2.5 | FR-TAL-16…18 |
 
-The `analytics` module (Module 3) has, so far, four sub-modules for features 3.2.1, 3.2.2 and 3.2.3:
+The `analytics` module (Module 3) has, so far, five sub-modules for features 3.2.1 to 3.2.4:
 
 | Sub-module | Responsibility | Feature | Requirements |
 |---|---|---|---|
@@ -196,6 +206,7 @@ The `analytics` module (Module 3) has, so far, four sub-modules for features 3.2
 | `analytics.business` | Monthly business figures (revenue) entered by executives and HR, for productivity and the revenue forecast | 3.2.1, 3.2.2 (later also 3.2.5) | FR-ANL-07 |
 | `analytics.planning` | Workforce plans (business objectives, approval) and the workforce forecast: models (`forecast.py`), measurement and recommendations (`service.py`), CSV export (AD-18, AD-19) | 3.2.2 | FR-ANL-09…14 |
 | `analytics.attrition` | Attrition prediction: the pipeline (`pipeline.py`), features (`features.py`) and model (`model.py`) as pure functions; model runs, risk scores and retention actions; scope and privacy rules (`service.py`) (AD-20, AD-21) | 3.2.3 | FR-ANL-15…20 |
+| `analytics.skills` | Skills and talent intelligence: coverage, gaps, bench strength, matching and development as pure functions (`matching.py`); skill targets and role suggestions; scope and privacy rules (`service.py`) (AD-22, AD-23) | 3.2.4 | FR-ANL-21…26 |
 
 ### 3.2 Uses Style
 
@@ -281,6 +292,22 @@ graph LR
     ATT -. "rating_history (new), latest_ratings" .-> PERF[talent.performance]
     ATT -. succession_coverage .-> CAR[talent.career]
     ATT -. "publishes attrition_model.trained, retention_action.planned" .-> EVT[platform.events]
+
+Skills intelligence (3.2.4) adds bulk functions to `talent.competencies` (`all_required_levels`, `assessed_on`) and `talent.learning` (`program_facts`), and one to `analytics.attrition` (`current_levels`, the risk level of each person in the active run). The attrition model does not depend on skills, so there is no cycle.
+
+```mermaid
+graph LR
+    SK[analytics.skills] --> KPI["analytics.dashboard (kpis only)"]
+    SK --> ATR["analytics.attrition (current_levels, new)"]
+    SK -. "names, all_required_levels (new), all_employee_levels, assessed_on (new), required_levels, employee_levels" .-> COMP[talent.competencies]
+    SK -. "program_facts (new)" .-> LRN[talent.learning]
+    SK -. "latest_ratings" .-> PERF[talent.performance]
+    SK -. "potential_ratings, list_paths, succession_coverage" .-> CAR[talent.career]
+    SK -. "requisition_facts, open_internal_posting_for" .-> REC[talent.recruitment]
+    SK -. "workforce, directory, viewer_record, direct_reports" .-> EMP[core_hr.employees]
+    SK -. "list_departments, list_positions, position_out" .-> ORG[core_hr.organization]
+    SK -. "publishes role.suggested" .-> EVT[platform.events]
+```
 ```
 
 ### 3.3 Layered Style
@@ -774,6 +801,34 @@ erDiagram
 
 `(run_id, employee_id)` is unique. A run is saved with all its scores in one transaction (NFR-REL-04); scores of runs older than the previous one are deleted, the run's figures stay (NFR-PRV-09).
 
+Skills intelligence (3.2.4) stores only decisions (AD-22, AD-23); levels and requirements stay in `talent.competencies`:
+
+```mermaid
+erDiagram
+    competencies ||--o{ skill_targets : "demand"
+    departments |o--o{ skill_targets : "optional scope"
+    employees ||--o{ role_suggestions : ""
+    positions ||--o{ role_suggestions : ""
+    skill_targets {
+        int competency_id
+        int level "minimum level that counts"
+        int people_needed
+        date due_date
+        int department_id "null: whole company"
+        string note
+        string created_by_name
+    }
+    role_suggestions {
+        int employee_id
+        int position_id
+        int readiness "when suggested"
+        string note
+        string created_by_name
+    }
+```
+
+`(competency_id, level, department_id)` identifies a target. Progress is calculated live: people at the level, people in a training that reaches it (requested or approved), people one level away.
+
 ---
 
 ## 4. Component & Connector Views
@@ -840,6 +895,7 @@ graph LR
 | `workforce_plan.approved` | analytics | notifications (HR and the other executives) |
 | `attrition_model.trained` | analytics | notifications (managers whose direct reports newly reached a high risk; the other HR users) |
 | `retention_action.planned` | analytics | notifications (the manager when HR planned it; HR when a manager did) |
+| `role.suggested` | analytics | notifications (the employee; their manager when HR suggested it) |
 
 ### 4.3 Shared-Data Style
 
@@ -862,6 +918,8 @@ graph LR
 ```
 
 The workforce forecast (3.2.2) is a pipeline of filters inside one request: *gather* (bulk service calls) → *measure* (attrition, hiring pace, lead time, availability, pay per head per department) → *project supply* → *derive demand* (objectives or targets) → *plan hires* → *capacity and costs* → *aggregate* for the scope → *protect* small groups → *recommend*. Each filter is a pure function or a small step of the service, so the attrition model of 3.2.3 can replace the attrition filter later.
+
+Skills intelligence (3.2.4) is the same kind of request pipeline: *gather* (bulk reads of the catalog, levels, requirements, trainings and risk levels) → *scope* → *fit* every person to their role → *aggregate* per competency and department → *protect* small groups → *match* people with roles → *recommend* development → *compare* with the skill targets.
 
 The HR dashboard (3.2.1) already follows the same idea inside one request: *gather* (bulk service calls) → *scope* (company, department or reporting tree) → *aggregate* (per month and department) → *protect* (hide small groups) → *compare* (targets and alerts).
 
@@ -975,6 +1033,37 @@ sequenceDiagram
     M->>API: GET /api/analytics/attrition/people/{id} (factors, suggestions, audited)
     M->>API: POST /api/analytics/attrition/actions
     SVC->>BUS: publish retention_action.planned → HR notified
+
+### 4.9 Skills Overview and Role Suggestion (Module 3)
+
+How the skills view is calculated and how a match turns into a suggestion (FR-ANL-21…26, AD-22, AD-23).
+
+```mermaid
+sequenceDiagram
+    actor HR
+    actor E as Employee
+    participant API as skills router
+    participant SVC as skills service
+    participant M as matching (pure functions)
+    participant TAL as talent services
+    participant ATR as analytics.attrition
+    participant BUS as Event Bus
+    participant DB as Database
+
+    HR->>API: GET /api/analytics/skills?department_id
+    API->>SVC: overview(user, department)
+    SVC->>TAL: catalog, required levels of positions, assessed levels, open trainings and participants
+    SVC->>ATR: current risk levels (active run)
+    SVC->>M: fit per person, coverage per competency and department, bench, training impact, targets
+    SVC->>SVC: scope, hide groups under min_group_size, alerts and recommendations
+    API-->>HR: 200 aggregates only
+    HR->>API: GET /api/analytics/skills/roles/{position}/matches (audited)
+    HR->>API: POST /api/analytics/skills/suggestions
+    SVC->>DB: role_suggestions + audit entry
+    SVC->>BUS: publish role.suggested
+    BUS->>DB: notify the employee (and the manager)
+    E->>E: decides whether to apply to the internal job
+```
 ```
 
 ---
@@ -1060,3 +1149,5 @@ Dependencies are managed with **uv**. The lock file guarantees that every develo
 | Plans stored with approval, forecasts calculated live (AD-19) | Reliability, Security |
 | Attrition model as a pipe-and-filter batch job with stored runs (AD-20) | Performance, Reliability, Modifiability, Testability |
 | Individual risks for HR and direct managers only, protected attributes excluded, human oversight (AD-21) | Data Privacy, Security |
+| Skills intelligence calculated live with an explainable readiness score (AD-22) | Testability, Usability, Reliability |
+| Skill targets and role suggestions stored; names for HR and direct managers only; suggestions decided by people (AD-23) | Data Privacy, Security, Usability |

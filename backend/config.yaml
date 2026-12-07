@@ -79,3 +79,12 @@ analytics:
     min_exits: 8                     # voluntary exits needed to train a model
     retrain_days: 35                 # an older model is flagged as stale
     high_performer_rating: 4         # rating from which an at-risk person is a regretted loss
+  skills:                            # skills and talent intelligence (3.2.4, NFR-MOD-06)
+    ready_now: 90                    # readiness % (share of a role's required levels) from which a person is ready now
+    ready_soon: 70                   # … ready after some development (must be below ready_now)
+    expert_level: 4                  # level from which a person is an expert: bench strength and mentors
+    min_experts: 2                   # a needed competency with fewer experts has a thin bench
+    shortage_coverage: 75            # a competency is short when fewer of the people who need it reach the level (%)
+    target_readiness: 85             # average role readiness the company aims for (%)
+    stale_months: 12                 # assessments older than this are flagged as out of date
+    max_matches: 25                  # people listed per role in the matching view

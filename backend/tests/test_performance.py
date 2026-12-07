@@ -1,4 +1,4 @@
-"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04, NFR-PERF-05, NFR-PERF-06).
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-07).
 
 The company is built once for this module with the seed generator: 5,000 employees
 with contracts, salary components, leave, a month of attendance (about 100,000
@@ -141,5 +141,27 @@ def test_nfr_perf_06_attrition_model_run_and_risk_pages(company):
         assert seconds < 2.0, f"{name} took {seconds:.2f}s"
     login(client, "manager")
     response, seconds = timed(lambda: client.get("/api/analytics/attrition"))
+    assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
+    assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
+
+
+def test_nfr_perf_07_skills_intelligence_within_two_seconds(company):
+    client, _settings, _result = company
+    login(client, "hr")
+    departments = client.get("/api/departments").json()
+    roles = client.get("/api/analytics/skills/roles").json()
+    assert roles, "the seeded company has open roles"
+    checks = {
+        "overview, whole company": ("/api/analytics/skills", {}),
+        "overview, one department": ("/api/analytics/skills", {"department_id": departments[3]["id"]}),
+        "bench of all roles": ("/api/analytics/skills/roles", {"only": "all"}),
+        "matches for a role": (f"/api/analytics/skills/roles/{roles[0]['position_id']}/matches", {}),
+    }
+    for name, (url, params) in checks.items():
+        response, seconds = timed(lambda u=url, p=params: client.get(u, params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+    login(client, "manager")
+    response, seconds = timed(lambda: client.get("/api/analytics/skills"))
     assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
     assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"

@@ -6,8 +6,8 @@ This repository contains the **platform** (users, roles, sign-in, audit log, not
 **Module 1 – Core HR** (organization, employees, attendance, leave, payroll and
 self-service), **Module 2 – Talent** (competencies, recruitment, onboarding, performance, learning and career)
 and, from **Module 3 – People Analytics**, features 3.2.1, the **HR analytics dashboard**, 3.2.2,
-**workforce planning & forecasting**, and 3.2.3, **employee retention & attrition prediction**. The rest of
-Modules 3–4 are built on top of the same platform.
+**workforce planning & forecasting**, 3.2.3, **employee retention & attrition prediction**, and 3.2.4,
+**skills & talent intelligence**. The rest of Modules 3–4 are built on top of the same platform.
 
 The system is a **modular monolith** (AD-1): a Python REST API in `backend/` and a static
 web front end in `frontend/` that only talks to the API (AD-8). See
@@ -50,7 +50,8 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 │   │       ├── dashboard/    HR analytics dashboard: scope and privacy (service.py), formulas (kpis.py)
 │   │       ├── business/     monthly business figures (revenue) for productivity
 │   │       ├── planning/     workforce plans and the forecast: models (forecast.py), measurement and recommendations (service.py)
-│   │       └── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
+│   │       ├── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
+│   │       └── skills/       skills intelligence: gaps, matching and development (matching.py), targets and suggestions (service.py)
 │   └── tests/                automated tests (pytest)
 │       ├── platform/         platform requirements
 │       ├── core_hr/          Module 1 requirements
@@ -96,8 +97,8 @@ To try the system with a realistic company, seed an **empty** database: 300 empl
 contracts and two years of turnover, a year of attendance, leave and overtime, salary components
 and bonuses, approved payroll runs up to the month before last, HR requests, the Module 2 talent
 data with two years of recruitment history, monthly revenue figures, and workforce plans (one approved,
-one draft) with three signed hires and a resignation for next month, and two attrition model runs
-(last month's and today's) with retention actions. Exits, overtime, sick days, pay, raises and ratings are
+one draft) with three signed hires and a resignation for next month, two attrition model runs
+(last month's and today's) with retention actions, and four strategic skill targets with a role suggestion. Exits, overtime, sick days, pay, raises and ratings are
 generated so that people who leave show the usual warning signs before they go. The script refuses to
 write to a database that already has employees.
 
@@ -188,6 +189,32 @@ Sign in as `hr@hrm.demo` and open **Analytics → Attrition risk**:
    **Retrain model** runs the pipeline again (about a second). As `executive@hrm.demo` the same page shows
    aggregates only. **Export CSV** has no names and is audited.
 
+### Demo of skills & talent intelligence (Module 3, feature 3.2.4)
+
+Sign in as `hr@hrm.demo` and open **Analytics → Skills intelligence**:
+
+1. The card on top says what the figures rest on: the assessed skills of about 98 % of the people, five new
+   hires not assessed yet and some assessments older than a year. KPI tiles: role readiness (the share of the
+   required levels people hold, against the 85 % aim), people with skill gaps, short skills (Cloud & DevOps,
+   System design), a thin bench (Employment law: one expert), scarce experts at high attrition risk and the
+   skill targets on track.
+2. *Needs attention*: Cloud & DevOps is short in Engineering, the Cloud & DevOps and Negotiation targets are
+   behind, one of the three System design experts has a high attrition risk (the senior backend developer of
+   the 3.2.3 story), Negotiation is short in Sales (new sales staff after the high turnover).
+3. **Skill gaps**: the heatmap of departments × competencies, darker = more people below the level their role
+   requires (hover for the figures, hatched = small group hidden). Click **System design**: levels, coverage per
+   department, the experts (one with *High attrition risk*), the people furthest below and the trainings.
+4. **Roles & matching**: the internal bench of open, requested and critical roles (green = ready now, blue =
+   ready soon). Pick **Engineering Manager** (internal job open): people ranked by readiness with their gaps,
+   rating, potential, *Next career step* and risk. The senior backend developer is ready now, a high
+   performer and at risk: **Suggest** the role. The employee is notified and the manager is told.
+   **Profile** shows a person's strengths, the roles that fit and the trainings that close the gaps.
+5. **Development** ranks the actions: fill *Leadership essentials* and *Negotiation skills*, create a training
+   for Employment law, mentoring in System design, fill Engineering Manager from inside, name a ready successor
+   for Head of Backend. **Skill targets**: progress with the people in training; **New skill target** adds one.
+6. Sign in as `manager@hrm.demo`: the same page for the Backend organization; matches only among the direct
+   reports. As `executive@hrm.demo`: aggregates and targets, no names. **Export CSV** has no names and is audited.
+
 ### Configuration
 
 Business rules live in `backend/config.yaml`: the standard working day, the default leave
@@ -195,7 +222,8 @@ types and their yearly entitlements, the income tax, social security and overtim
 talent rules, the analytics targets, minimum group size and absence leave types, and the forecasting settings
 (history period, horizon, range, attrition weighting of small departments, hiring pace warning) and the
 attrition model (training period, risk horizon, risk bands, penalty, folds, minimum exits, exit reasons that
-are not voluntary).
+are not voluntary) and skills intelligence (readiness bands, expert level, minimum experts, shortage threshold,
+readiness aim, age of a stale assessment).
 Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_KEY` and
 `HRM_ADMIN_PASSWORD`.
 

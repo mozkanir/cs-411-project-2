@@ -1,6 +1,6 @@
 """Demo data: a company with departments, employees, contracts, a year of attendance, leave and
 turnover, salary components, HR requests, approved payroll runs, talent data and, for Module 3,
-business figures and workforce plans.
+business figures, workforce plans, attrition model runs and skill targets.
 
 Run on an empty database (the configured one, or another with --database):
 
@@ -477,6 +477,7 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
     result.employees += result.analytics["signed_hires"]  # people who have signed and start next month
     if settings is not None and history_months >= 6:  # the attrition model needs a year of attendance
         result.analytics.update(seed_analytics.retention(db, settings, today, star.id if star else None))
+    result.analytics.update(seed_analytics.skills(db, today, seed))  # skill targets and suggestions (3.2.4)
 
     result.accounts = {role: email for role, (email, _) in DEMO_ACCOUNTS.items()}
     return result
@@ -529,6 +530,9 @@ def main(argv: list[str] | None = None) -> int:
     if result.analytics.get("attrition_runs"):
         print(f"  {result.analytics['attrition_runs']} attrition model runs ({result.analytics['high_risk']} people at "
               f"high risk), {result.analytics['retention_actions']} retention actions")
+    if result.analytics.get("skill_targets"):
+        print(f"  {result.analytics['skill_targets']} strategic skill targets, {result.analytics['role_suggestions']} role "
+              f"suggestion, {result.analytics['unassessed']} new hires not assessed yet")
     print(f"Demo accounts (password '{DEMO_PASSWORD}'):")
     for role, email in result.accounts.items():
         print(f"  {role:<10} {email}")

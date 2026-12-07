@@ -205,6 +205,20 @@ def on_retention_action_planned(db, employee_name, action_label, due_date, plann
         service.notify(db, user_id, "Retention action planned", body, link="/retention.html?tab=actions")
 
 
+def on_role_suggested(db, employee_user_id, employee_name, position_title, readiness, suggested_by,
+                      suggested_by_hr, suggester_user_id, posting_id=None, manager_user_id=None, **_):
+    """The employee hears of a role that fits their skills (Module 3, 3.2.4); the manager is told when HR
+    suggested it. Deciding to apply stays with the employee."""
+    job = " It is open as an internal job: you can apply." if posting_id else ""
+    service.notify(db, employee_user_id, "A role that fits your skills",
+                   f"{suggested_by} suggests {position_title} for you: you already have {readiness} % of the "
+                   f"required skill levels.{job}", link="/jobs.html" if posting_id else "/career.html")
+    if suggested_by_hr and manager_user_id and manager_user_id != suggester_user_id:
+        service.notify(db, manager_user_id, "Role suggested to your team member",
+                       f"{suggested_by} suggested {position_title} to {employee_name} ({readiness} % ready).",
+                       link="/skills-intelligence.html?tab=roles")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -233,3 +247,4 @@ def register(bus: EventBus) -> None:
     bus.subscribe("workforce_plan.approved", on_workforce_plan_approved)
     bus.subscribe("attrition_model.trained", on_attrition_model_trained)
     bus.subscribe("retention_action.planned", on_retention_action_planned)
+    bus.subscribe("role.suggested", on_role_suggested)
