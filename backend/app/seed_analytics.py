@@ -22,6 +22,11 @@ What it creates:
   track thanks to approved trainings, Negotiation in Sales behind, Leadership met), approved enrollments that
   count as "in training", a role suggestion made by HR, people hired in the last weeks who are not assessed
   yet and some assessments older than a year. The levels themselves are shaped in ``seed_talent``.
+- Scenario analysis (3.2.5, ``scenarios``): four workforce scenarios on top of the approved plan, one in every
+  state of the decision: *Backend capacity relief* (submitted by HR, waiting for the CEO: three developers,
+  pay closer to peers and a cloud training against the overtime of the 3.2.3 story), *Sales retention
+  package* (a draft), *Operations automation* (accepted, ready to become a workforce plan) and *Cost
+  containment* (rejected with the CEO's reason).
 """
 
 import random
@@ -37,6 +42,7 @@ from app.analytics.business.models import BusinessFigure
 from app.analytics.dashboard.kpis import Timeline, bounds, last_months
 from app.analytics.planning.forecast import next_months
 from app.analytics.planning.models import PlanStatus, PlanTarget, WorkforcePlan
+from app.analytics.scenarios.models import Scenario, ScenarioChange, ScenarioStatus
 from app.analytics.skills import matching
 from app.analytics.skills.models import RoleSuggestion, SkillTarget
 from app.config import Settings
@@ -320,3 +326,77 @@ def skills(db: Session, today: date, seed: int = 411) -> dict:
             suggestions = 1
     db.commit()
     return {"skill_targets": len(targets), "role_suggestions": suggestions, "unassessed": unassessed}
+
+
+def scenarios(db: Session, today: date) -> dict:
+    """Workforce scenarios in every state of the decision (3.2.5)."""
+    hr = db.scalar(select(User).where(User.email == "hr@hrm.demo"))
+    executive = db.scalar(select(User).where(User.email == "executive@hrm.demo"))
+    if hr is None or executive is None:
+        return {"scenarios": 0}
+    now = datetime.now(timezone.utc)
+    month = [f"{y}-{m:02d}" for y, m in next_months(today, 12)]
+    department = {d.code: d.id for d in db.scalars(select(Department))}
+    position = {p.title: p.id for p in db.scalars(select(Position))}
+    competency = {c.name: c.id for c in db.scalars(select(Competency))}
+
+    def scenario(name, status, author, description, changes, created_days_ago, salary=None, submitted_days_ago=None,
+                 decided_days_ago=None, note=None):
+        s = Scenario(name=name, status=status, description=description, horizon_months=12, salary_increase_pct=salary,
+                     created_by_id=author.id, created_by_name=author.full_name,
+                     created_at=now - timedelta(days=created_days_ago),
+                     updated_at=now - timedelta(days=submitted_days_ago or created_days_ago))
+        if submitted_days_ago is not None:
+            s.submitted_at, s.submitted_by_name = now - timedelta(days=submitted_days_ago), author.full_name
+        if decided_days_ago is not None:
+            s.decided_at, s.decided_by_name = now - timedelta(days=decided_days_ago), executive.full_name
+            s.decision_note = note
+            s.updated_at = s.decided_at
+        s.changes = [ScenarioChange(position=i, **c) for i, c in enumerate(changes)]
+        db.add(s)
+
+    scenario(
+        "Backend capacity relief", ScenarioStatus.SUBMITTED, hr,
+        "Backend overtime has been far above target since the release and the senior developers carry it; the "
+        "attrition model rates several of them at high risk. Three more developers, pay brought closer to peers "
+        "and a cloud training for the platform work.",
+        [dict(kind="hire", department_id=department["BE"], position_id=position.get("Backend Developer"), people=3,
+              start_month=month[2], note="Two for the platform team, one for the product line"),
+         dict(kind="pay_equity", department_id=department["BE"], percent=5, start_month=month[1],
+              note="Nobody more than 5 % below the median of the same position"),
+         dict(kind="training", department_id=department["ENG"], competency_id=competency.get("Cloud & DevOps"),
+              level=4, people=10, start_month=month[2], note="Cloud & DevOps foundations and the advanced track")],
+        12, submitted_days_ago=2)
+    scenario(
+        "Sales retention package", ScenarioStatus.DRAFT, hr,
+        "Sales loses more than a third of its people a year. A package of pay adjustments, stay interviews with a "
+        "new commission plan and negotiation training for the newer staff.",
+        [dict(kind="pay_equity", department_id=department["SAL"], percent=5, start_month=month[1]),
+         dict(kind="retention", department_id=department["SAL"], percent=-20, amount=25000, start_month=month[1],
+              note="Stay interviews, mentoring and the new commission plan"),
+         dict(kind="bonus", department_id=department["SAL"], amount=10000, start_month=month[3],
+              note="Retention bonus after the first quarter"),
+         dict(kind="training", department_id=department["SAL"], competency_id=competency.get("Negotiation"), level=4,
+              people=8, start_month=month[2])],
+        5)
+    scenario(
+        "Operations automation", ScenarioStatus.ACCEPTED, hr,
+        "Ticket automation takes over routine support work. Operations shrinks by not replacing leavers, the "
+        "customer success team moves to Sales, and Operations stops hiring until the automation is live.",
+        [dict(kind="reduce", department_id=department["OPS"], people=6, mode="attrition", start_month=month[1],
+              note="Routine tickets are automated"),
+         dict(kind="transfer", department_id=department["OPS"], target_department_id=department["SAL"], people=3,
+              start_month=month[3], note="Customer success joins Sales"),
+         dict(kind="freeze", department_id=department["OPS"], start_month=month[1], end_month=month[4])],
+        40, submitted_days_ago=30, decided_days_ago=24,
+        note="Accepted: go ahead with the automation, but keep the support response times on the HR dashboard.")
+    scenario(
+        "Cost containment", ScenarioStatus.REJECTED, executive,
+        "A smaller raise in January, a company-wide hiring freeze for half a year and a smaller Marketing team.",
+        [dict(kind="freeze", department_id=None, start_month=month[1], end_month=month[6]),
+         dict(kind="reduce", department_id=department["MKT"], people=3, mode="layoff", start_month=month[2])],
+        60, salary=12, submitted_days_ago=55, decided_days_ago=50,
+        note="Rejected: Sales and Backend capacity is our bottleneck. The freeze puts more revenue at risk than it "
+             "saves, and a 12 % raise is below inflation.")
+    db.commit()
+    return {"scenarios": 4}

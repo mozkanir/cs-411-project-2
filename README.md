@@ -5,9 +5,10 @@ CS411 Software Architecture, Project #2 (Bilkent University).
 This repository contains the **platform** (users, roles, sign-in, audit log, notifications)
 **Module 1 – Core HR** (organization, employees, attendance, leave, payroll and
 self-service), **Module 2 – Talent** (competencies, recruitment, onboarding, performance, learning and career)
-and, from **Module 3 – People Analytics**, features 3.2.1, the **HR analytics dashboard**, 3.2.2,
-**workforce planning & forecasting**, 3.2.3, **employee retention & attrition prediction**, and 3.2.4,
-**skills & talent intelligence**. The rest of Modules 3–4 are built on top of the same platform.
+and **Module 3 – People Analytics**: 3.2.1, the **HR analytics dashboard**, 3.2.2,
+**workforce planning & forecasting**, 3.2.3, **employee retention & attrition prediction**, 3.2.4,
+**skills & talent intelligence**, and 3.2.5, **scenario analysis & decision support**. Module 4 is built on
+top of the same platform.
 
 The system is a **modular monolith** (AD-1): a Python REST API in `backend/` and a static
 web front end in `frontend/` that only talks to the API (AD-8). See
@@ -51,7 +52,8 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 │   │       ├── business/     monthly business figures (revenue) for productivity
 │   │       ├── planning/     workforce plans and the forecast: models (forecast.py), measurement and recommendations (service.py)
 │   │       ├── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
-│   │       └── skills/       skills intelligence: gaps, matching and development (matching.py), targets and suggestions (service.py)
+│   │       ├── skills/       skills intelligence: gaps, matching and development (matching.py), targets and suggestions (service.py)
+│   │       └── scenarios/    scenario analysis: simulation (simulation.py), impact, decision support and decisions (service.py)
 │   └── tests/                automated tests (pytest)
 │       ├── platform/         platform requirements
 │       ├── core_hr/          Module 1 requirements
@@ -98,7 +100,8 @@ contracts and two years of turnover, a year of attendance, leave and overtime, s
 and bonuses, approved payroll runs up to the month before last, HR requests, the Module 2 talent
 data with two years of recruitment history, monthly revenue figures, and workforce plans (one approved,
 one draft) with three signed hires and a resignation for next month, two attrition model runs
-(last month's and today's) with retention actions, and four strategic skill targets with a role suggestion. Exits, overtime, sick days, pay, raises and ratings are
+(last month's and today's) with retention actions, four strategic skill targets with a role suggestion, and four
+workforce scenarios (one waiting for a decision, a draft, an accepted and a rejected one). Exits, overtime, sick days, pay, raises and ratings are
 generated so that people who leave show the usual warning signs before they go. The script refuses to
 write to a database that already has employees.
 
@@ -215,6 +218,39 @@ Sign in as `hr@hrm.demo` and open **Analytics → Skills intelligence**:
 6. Sign in as `manager@hrm.demo`: the same page for the Backend organization; matches only among the direct
    reports. As `executive@hrm.demo`: aggregates and targets, no names. **Export CSV** has no names and is audited.
 
+### Demo of scenario analysis & decision support (Module 3, feature 3.2.5)
+
+Sign in as `hr@hrm.demo` and open **Analytics → Scenario analysis** (figures are approximate: they depend on the
+day the demo data was seeded):
+
+1. *Backend capacity relief* (submitted by HR, waiting for the CEO) changes the approved plan: three Backend
+   developers from February, pay lifted to at most 5 % below the position median, a Cloud & DevOps training. The
+   verdict card shows the **net impact** over 12 months (somewhat worse than the plan, about ₺0.7–1.0M) and why:
+   about ₺1.1M more labor cost, less revenue at risk, about 3 exits avoided, Backend overtime from about 11 to 4 h a
+   person a month. *Decision support*: open the requisition by the date the lead time requires; the attrition
+   model expects about half the voluntary exits in Backend (the overtime and pay of the 3.2.3 story); what each
+   avoided exit still costs after the savings; Backend would exceed its planned seats.
+2. Tabs: **Overview** (headcount, labor cost, revenue at risk and overtime against the plan; where the money goes),
+   **Each change** (each change on its own as a diverging bar, with the interaction), **Departments** (plan → scenario
+   with the model's effect), **Skills** (Cloud & DevOps is no longer short), **Sensitivity** (how the net impact moves
+   with attrition, revenue growth, the cost of a hire, the revenue of unfilled work and the model's effects),
+   **Compare scenarios** (the plan and all four scenarios, the best value of each measure marked ★), **Monthly
+   figures** and **Method**.
+3. Choose *Sales retention package* (draft) and **Edit**: remove the one-off bonus and click **Preview impact**: the
+   net impact rises by about ₺0.4M (the model sees no effect of a bonus, so it is pure cost). **Save draft**, then
+   **Submit for decision**: the executives are notified.
+4. *Cost containment* (rejected) looks better on paper (a 12 % raise instead of 20 % saves about ₺17M of pay), but
+   **Each change** shows that the company-wide freeze alone is about ₺10–12M worse (work left undone in 8 departments,
+   attrition up, most in Sales) and an alert warns that the model cannot judge a smaller raise: the CEO's reason for
+   the rejection. The system weighs the figures; people decide.
+5. Sign in as `executive@hrm.demo`: a notification asks for a decision; **Accept** *Backend capacity relief* with a
+   note (HR and the author are notified). Back as HR, *Operations automation* (accepted) → **Create workforce plan**:
+   a draft plan with the scenario's department targets appears in **Workforce planning**, where an executive can
+   approve it so the forecast follows the decision.
+6. Build your own scenario with **New scenario**: hires (into a role), reductions (by attrition or layoffs), a hiring
+   freeze, moving people or merging departments, a raise, a pay adjustment, a bonus, a retention programme or a
+   training. **Export CSV** downloads a saved scenario's impact (audited). Managers and employees have no access.
+
 ### Configuration
 
 Business rules live in `backend/config.yaml`: the standard working day, the default leave
@@ -222,8 +258,9 @@ types and their yearly entitlements, the income tax, social security and overtim
 talent rules, the analytics targets, minimum group size and absence leave types, and the forecasting settings
 (history period, horizon, range, attrition weighting of small departments, hiring pace warning) and the
 attrition model (training period, risk horizon, risk bands, penalty, folds, minimum exits, exit reasons that
-are not voluntary) and skills intelligence (readiness bands, expert level, minimum experts, shortage threshold,
-readiness aim, age of a stale assessment).
+are not voluntary), skills intelligence (readiness bands, expert level, minimum experts, shortage threshold,
+readiness aim, age of a stale assessment) and scenario analysis (cost of a hire and of a layoff in months of pay,
+training cost, overtime absorption, revenue lost to unfilled work, maximum changes, sensitivity ranges).
 Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_KEY` and
 `HRM_ADMIN_PASSWORD`.
 
@@ -231,7 +268,7 @@ Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_K
 
 ```
 cd backend
-uv run pytest                    # all tests (about 60 seconds)
+uv run pytest                    # all tests (about 75 seconds)
 uv run pytest -m "not perf"      # without the 5,000-employee performance tests
 uv run pytest tests/core_hr      # one area
 uv run pytest tests/talent       # Module 2

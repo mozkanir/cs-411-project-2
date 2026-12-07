@@ -26,6 +26,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from app.analytics.attrition import features as ft
+from app.analytics.attrition import model as ml
 from app.analytics.attrition import pipeline
 from app.analytics.attrition import repository as repo
 from app.analytics.attrition.models import ActionStatus, AttritionModelRun, AttritionScore, RetentionAction, RunStatus
@@ -169,6 +170,44 @@ def current_levels(db: Session) -> dict[int, str] | None:
     today = _today()
     live = {r.id for r in employees.workforce(db, today, today) if _employed_on(r, today) and not r.termination_date}
     return {s.employee_id: s.level for s in repo.scores(db, run.id) if s.employee_id in live}
+
+
+@dataclass(frozen=True)
+class ModelView:
+    """The active model and the feature values of the people it scored, for what-if questions (3.2.5).
+
+    ``people`` maps an employee id to (department id, feature values in the order of ``features.FEATURES``).
+    Scenario analysis changes values (less overtime, pay closer to peers, a recent raise) and compares the
+    risks of groups; a caller never shows one person's value or risk (AD-21, NFR-PRV-11)."""
+
+    run_id: int
+    auc: float | None
+    horizon: int
+    scaler: object
+    model: object
+    people: dict[int, tuple[int, list]]
+
+    def risk(self, values) -> float:
+        """Probability of leaving voluntarily within the horizon for these feature values."""
+        capped = [ft._capped(v, f) for v, f in zip(values, ft.FEATURES)]
+        return ml.within(self.model.hazard(self.scaler.transform(capped)), self.horizon)
+
+
+def model_view(db: Session) -> ModelView | None:
+    """The active run as a model that can score changed feature values, or None without a model."""
+    run = repo.active_run(db)
+    if run is None or run.scores_deleted:
+        return None
+    rows = {c["key"]: c for c in json.loads(run.coefficients)}
+    if set(rows) != set(ft.KEYS):
+        return None
+    scaler = ml.Scaler(tuple(rows[k]["mean"] for k in ft.KEYS), tuple(rows[k]["std"] for k in ft.KEYS))
+    model = ml.Logistic(run.intercept, tuple(rows[k]["coefficient"] for k in ft.KEYS))
+    today = _today()
+    live = {r.id for r in employees.workforce(db, today, today) if _employed_on(r, today) and not r.termination_date}
+    people = {s.employee_id: (s.department_id, [v for v, _c in json.loads(s.factors)])
+              for s in repo.scores(db, run.id) if s.employee_id in live}
+    return ModelView(run.id, run.auc, run.horizon_months, scaler, model, people)
 
 
 def _new_high_risk_by_manager(db: Session, scores, old_levels: dict[int, str]) -> dict[int, int]:

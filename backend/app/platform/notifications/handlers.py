@@ -219,6 +219,26 @@ def on_role_suggested(db, employee_user_id, employee_name, position_title, readi
                        link="/skills-intelligence.html?tab=roles")
 
 
+def on_scenario_submitted(db, scenario_name, submitted_by, submitter_user_id=None, **_):
+    """The executives are asked to decide on a workforce scenario (Module 3, 3.2.5)."""
+    for user_id in sorted(set(users.active_ids_with_role(db, "executive")) - {submitter_user_id}):
+        service.notify(db, user_id, "Scenario waiting for your decision",
+                       f"{submitted_by} submitted \"{scenario_name}\". Review its impact and accept or reject it.",
+                       link="/scenarios.html")
+
+
+def on_scenario_decided(db, scenario_name, accepted, decided_by, note=None, decider_user_id=None,
+                        creator_user_id=None, **_):
+    """HR and the author learn the decision; an accepted scenario can become a workforce plan."""
+    verb = "accepted" if accepted else "rejected"
+    body = f"{decided_by} {verb} \"{scenario_name}\"." + (f" {note}" if note else "")
+    if accepted:
+        body += " It can now become a workforce plan."
+    recipients = set(users.active_ids_with_role(db, "hr")) | ({creator_user_id} if creator_user_id else set())
+    for user_id in sorted(recipients - {decider_user_id}):
+        service.notify(db, user_id, f"Scenario {verb}", body, link="/scenarios.html")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -248,3 +268,5 @@ def register(bus: EventBus) -> None:
     bus.subscribe("attrition_model.trained", on_attrition_model_trained)
     bus.subscribe("retention_action.planned", on_retention_action_planned)
     bus.subscribe("role.suggested", on_role_suggested)
+    bus.subscribe("scenario.submitted", on_scenario_submitted)
+    bus.subscribe("scenario.decided", on_scenario_decided)

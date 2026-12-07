@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scenario analysis · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .filters select.input { width: auto; min-width: 260px; }
+    .scope-note { font-size: 12.5px; color: var(--ink-3); }
+    .scope-note b { color: var(--ink-2); font-weight: 600; }
+    .scenario-card { margin-bottom: 14px; padding: 18px 22px; display: flex; gap: 12px 20px; align-items: flex-start; }
+    @media (max-width: 760px) { .scenario-card { flex-wrap: wrap; } }
+    .scenario-card .grow { flex: 1; min-width: 260px; }
+    .scenario-card h3 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .scenario-card p { margin: 0; font-size: 13px; color: var(--ink-2); }
+    .scenario-card .meta { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+    .scenario-card .actions { flex-wrap: wrap; justify-content: flex-end; max-width: 380px; }
+    .change-list { display: grid; gap: 6px; margin-top: 10px; }
+    .change-item { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+    .change-item .kind { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+    .change-item small { color: var(--ink-3); }
+    .decision-note { margin-top: 10px; padding: 10px 14px; border-radius: var(--r-md); font-size: 13px; }
+    .decision-note.accepted { background: var(--green-soft); color: #0f6b46; }
+    .decision-note.rejected { background: var(--red-soft); color: #a8282d; }
+    .decision-note.submitted { background: var(--orange-soft); color: #9a4416; }
+    .preview-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; border-radius: var(--r-md); background: var(--dark); color: #fff; margin-bottom: 14px; font-size: 13.5px; }
+    .preview-bar .grow { flex: 1; }
+    .verdict { margin-bottom: 14px; padding: 20px 22px; display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; align-items: center; }
+    @media (max-width: 860px) { .verdict { grid-template-columns: 1fr; } }
+    .verdict .net small { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+    .verdict .net b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .verdict .net span { font-size: 13px; font-weight: 700; }
+    .verdict.better .net b, .verdict.better .net span { color: #0f7a4f; }
+    .verdict.worse .net b, .verdict.worse .net span { color: #c4343a; }
+    .verdict p { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-2); }
+    .verdict .figures b { font-size: 17px; }
+    .alerts { margin-bottom: 14px; padding: 18px 22px; }
+    .alert-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .alert-row:first-of-type { border-top: 0; }
+    .alert-row .grow { flex: 1; }
+    .section-tabs { margin: 6px 0 14px; overflow-x: auto; max-width: 100%; }
+    .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .chart-title h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .chart-title span { font-size: 12px; color: var(--ink-3); }
+    .definition { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
+    .dept-table td.indent-1 { padding-left: 34px; } .dept-table td.indent-2 { padding-left: 50px; }
+    .flag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #b8501f; }
+    .hidden-cell { color: var(--ink-3); font-size: 12px; }
+    .up { color: #0f7a4f; } .down { color: #c4343a; }
+    .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+    .tag.good { background: var(--green-soft); color: #0f7a4f; } .tag.bad { background: var(--red-soft); color: #c4343a; } .tag.info { background: var(--blue-soft); color: var(--blue); }
+    /* Diverging bars: the net impact of each change, better (right, green) or worse (left, red) than the plan. */
+    .div-rows { display: grid; gap: 2px; }
+    .div-row { display: grid; grid-template-columns: minmax(180px, 40%) 1fr 96px; gap: 12px; align-items: center; font-size: 13px; padding: 8px 0; border-top: 1px solid var(--line); }
+    .div-row:first-child { border-top: 0; }
+    .div-row small { display: block; color: var(--ink-3); font-size: 12px; }
+    .div-track { position: relative; height: 14px; }
+    .div-track::before { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--line-2); }
+    .div-track i { position: absolute; top: 0; height: 100%; }
+    .div-track i.pos { background: var(--green); border-radius: 0 4px 4px 0; }
+    .div-track i.neg { background: var(--red); border-radius: 4px 0 0 4px; }
+    .div-row b { text-align: right; font-variant-numeric: tabular-nums; }
+    /* Sensitivity: the range of the net impact when one assumption moves, on a common axis. */
+    .tornado { display: grid; gap: 4px; }
+    .t-row { display: grid; grid-template-columns: minmax(170px, 30%) 1fr; gap: 12px; align-items: center; font-size: 13px; padding: 8px 0; border-top: 1px solid var(--line); }
+    .t-row:first-child { border-top: 0; }
+    .t-row small { display: block; color: var(--ink-3); font-size: 12px; }
+    .t-track { position: relative; height: 34px; }
+    .t-track .zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+    .t-track .range { position: absolute; top: 10px; height: 12px; border-radius: 4px; background: var(--blue-soft); border: 1px solid var(--blue); }
+    .t-track .mark { position: absolute; top: 6px; height: 20px; width: 2px; background: var(--ink); }
+    .t-track .lbl { position: absolute; top: 22px; font-size: 10.5px; color: var(--ink-2); white-space: nowrap; transform: translateX(-50%); }
+    .compare-picks { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; font-size: 13px; }
+    .compare-picks label { display: inline-flex; gap: 6px; align-items: center; }
+    .best { color: #0f7a4f; font-weight: 800; }
+    .table td.num, .table th.right { white-space: nowrap; }
+    .t-track .zero-lbl { position: absolute; top: -2px; font-size: 10px; color: var(--ink-3); transform: translateX(4px); }
+    .method dt { font-weight: 700; font-size: 13.5px; margin-top: 12px; }
+    .method dd { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+    /* Editor */
+    .change-form { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
+    .change-form .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .change-form .head b { flex: 1; font-size: 13.5px; }
+    .change-form .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 10px; }
+    .change-form .field { margin: 0; }
+    .change-form .field label { font-size: 12px; }
+    .change-form .input { padding: 7px 9px; }
+    .change-form .help { font-size: 12px; color: var(--ink-3); margin: 6px 0 0; }
+    .add-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .add-row select.input { width: auto; }
+  </style>
+</head>
+<body data-page="scenarios" data-roles="hr,executive">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="scenariosPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">People analytics</div><h1>Scenario analysis</h1></div>
+      <div class="actions">
+        <button class="btn light" @click="newScenario()">New scenario</button>
+        <a class="btn" x-show="current && !preview" :href="current ? `/api/analytics/scenarios/${current.id}/result.csv` : '#'" download>Export CSV</a>
+      </div>
+    </div>
+
+    <div class="filters">
+      <select class="input" x-model="selected" @change="dropDraft(); select(selected)" aria-label="Scenario">
+        <template x-for="s in list" :key="s.id">
+          <option :value="String(s.id)" :selected="String(s.id) === selected" x-text="`${s.name} · ${STATUS[s.status].label}`"></option>
+        </template>
+        <option value="" x-show="!list.length">No scenarios yet</option>
+      </select>
+      <span class="scope-note" x-show="d">
+        <b x-text="d?.basis.plan_name ? `Against “${d.basis.plan_name}”` : 'Against the historical trend'"></b>
+        · <span x-text="d && `${num.monthLong(d.basis.months[0])} – ${num.monthLong(d.basis.months.at(-1))}`"></span>
+        · <span x-text="d && `${d.basis.employees} people today`"></span>
+      </span>
+    </div>
+
+    <div class="card empty" x-show="error" x-text="error"></div>
+    <div class="card empty" x-show="!list.length && !preview && !error">
+      No scenarios yet. A scenario simulates hires, reductions, restructuring, pay and trainings on top of a workforce plan.
+      <div style="margin-top:12px"><button class="btn" @click="newScenario()">New scenario</button></div>
+    </div>
+
+    <!-- Unsaved preview -->
+    <div class="preview-bar fade-in" x-show="preview">
+      <span class="grow"><b>Preview, not saved.</b> <span x-text="`“${form.name || 'New scenario'}” with ${form.changes?.length || 0} changes.`"></span></span>
+      <button class="btn sm light" @click="editor = true">Continue editing</button>
+      <button class="btn sm" @click="save()" :disabled="busy">Save draft</button>
+      <button class="btn sm light" @click="discardPreview()">Discard</button>
+    </div>
+
+    <!-- The scenario: changes, owner and decision (FR-ANL-27, FR-ANL-32) -->
+    <template x-if="current && !preview">
+      <article class="card scenario-card rise">
+        <div class="grow">
+          <h3><span x-text="current.name"></span> <span class="chip" :class="STATUS[current.status].chip" x-text="STATUS[current.status].label"></span></h3>
+          <p x-text="current.description" x-show="current.description"></p>
+          <div class="meta">
+            <span x-text="`Prepared by ${current.created_by_name}, ${fmt.ago(current.created_at)}`"></span>
+            <span x-show="current.revenue_growth_pct !== null" x-text="` · revenue growth ${signed(current.revenue_growth_pct)} %`"></span>
+            <span x-show="current.salary_increase_pct !== null" x-text="` · pay raise ${current.salary_increase_pct} % instead of the plan's`"></span>
+          </div>
+          <div class="change-list">
+            <template x-for="(c, i) in current.changes" :key="i">
+              <div class="change-item"><span class="kind" x-text="KINDS[c.kind].short"></span>
+                <span><span x-text="c.label"></span> <small x-show="c.note" x-text="`— ${c.note}`"></small></span></div>
+            </template>
+          </div>
+          <div class="decision-note submitted" x-show="current.status === 'submitted'"
+               x-text="`Submitted by ${current.submitted_by_name} ${fmt.ago(current.submitted_at)}: waiting for an executive's decision.`"></div>
+          <div class="decision-note" :class="current.status" x-show="['accepted', 'rejected'].includes(current.status)">
+            <b x-text="`${current.status === 'accepted' ? 'Accepted' : 'Rejected'} by ${current.decided_by_name}, ${fmt.date(current.decided_at)}.`"></b>
+            <span x-text="current.decision_note || ''"></span>
+            <span x-show="current.result_plan_id"> Workforce plan created:
+              <a :href="`/planning.html?plan=${current.result_plan_id}`" x-text="current.result_plan_name"></a>.</span>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn sm light" x-show="current.can_edit" @click="edit()">Edit</button>
+          <button class="btn sm" x-show="current.can_edit" @click="submit()">Submit for decision</button>
+          <button class="btn sm" x-show="current.can_decide" @click="openDecision(true)">Accept</button>
+          <button class="btn sm danger" x-show="current.can_decide" @click="openDecision(false)">Reject</button>
+          <button class="btn sm" x-show="current.status === 'accepted' && !current.result_plan_id" @click="toPlan()">Create workforce plan</button>
+          <button class="btn sm light" @click="copy()">Copy</button>
+          <button class="btn sm danger" x-show="['draft', 'rejected'].includes(current.status)" @click="remove()">Delete</button>
+        </div>
+      </article>
+    </template>
+
+    <template x-if="d">
+      <div :class="loading && 'refetching'">
+        <!-- Net business impact (FR-ANL-29) -->
+        <article class="card verdict rise" :class="d.impact.verdict">
+          <div class="net">
+            <small x-text="`Net impact over ${d.basis.horizon_months} months`"></small>
+            <b x-text="`${d.impact.net >= 0 ? '+' : '−'}${money(Math.abs(d.impact.net))}`"></b>
+            <span x-text="{ better: 'better than the plan', worse: 'worse than the plan', neutral: 'about the same as the plan' }[d.impact.verdict]"></span>
+          </div>
+          <div>
+            <p x-text="d.impact.summary"></p>
+            <div class="figures">
+              <div><small>Labor cost</small><b x-text="signedMoney(d.impact.labor_cost)"></b><span>pay and overtime</span></div>
+              <div><small>One-off costs</small><b x-text="signedMoney(d.impact.one_off)"></b><span>hiring, severance, bonuses, trainings</span></div>
+              <div><small>Revenue at risk</small><b x-text="signedMoney(d.impact.revenue_at_risk)"></b><span>unfilled work and vacancies</span></div>
+              <div><small>Exits avoided</small><b x-text="signed(d.impact.exits_avoided)"></b><span x-text="d.impact.cost_per_avoided_exit ? `${money(d.impact.cost_per_avoided_exit)} net cost each` : 'over the horizon'"></span></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- KPI row: the scenario against the plan -->
+        <section class="kpi-row">
+          <template x-for="k in d.kpis" :key="k.key">
+            <article class="card kpi rise">
+              <div class="kpi-head"><span x-text="k.label"></span></div>
+              <template x-if="k.value !== null">
+                <div>
+                  <div class="kpi-value"><span x-text="kpiValue(k)"></span><small x-text="kpiUnit(k)"></small></div>
+                  <div class="kpi-delta" :class="delta(k).cls" x-text="delta(k).text"></div>
+                  <div class="kpi-note" x-text="kpiNote(k)"></div>
+                </div>
+              </template>
+              <div class="kpi-hidden" x-show="k.value === null">No data</div>
+              <div class="spark" x-effect="charts.spark($el, k.trend)"></div>
+            </article>
+          </template>
+        </section>
+
+        <!-- Decision support (FR-ANL-30) -->
+        <article class="card alerts rise" x-show="d.alerts.length">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 x-text="`Decision support (${d.alerts.length})`"></h3>
+            <button class="link-btn" x-show="d.alerts.length > 6" @click="allAlerts = !allAlerts" x-text="allAlerts ? 'Show fewer' : 'Show all'"></button>
+          </div>
+          <template x-for="(a, i) in (allAlerts ? d.alerts : d.alerts.slice(0, 6))" :key="i">
+            <div class="alert-row">
+              <span class="status-chip" :class="a.level" x-text="{ critical: '▲▲ Act now', warning: '▲ Consider', info: 'ⓘ Note' }[a.level]"></span>
+              <span class="grow" x-text="a.message"></span>
+            </div>
+          </template>
+        </article>
+
+        <div class="seg-tabs section-tabs">
+          <template x-for="t in tabs()" :key="t.key">
+            <button type="button" :class="tab === t.key && 'on'" @click="tab = t.key; if (t.key === 'compare' && !comparison) runCompare()" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- ===== Overview: headcount, cost and revenue at risk against the plan ===== -->
+        <section class="bento" x-show="tab === 'overview'">
+          <article class="card span-6">
+            <div class="chart-title"><h3>Headcount</h3><span>the plan and the scenario, month end</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: d.basis.months, zero: false, digits: 0, series: [
+              { name: 'With the plan', values: col('baseline_headcount'), color: charts.colors.reference, dashed: true, dashFrom: 0 },
+              { name: 'Scenario', values: col('headcount') }] })"></div>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Labor cost per month</h3><span>pay and overtime pay, TRY</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: d.basis.months, unit: 'TRY', series: [
+              { name: 'With the plan', values: col('baseline_cost') }, { name: 'Scenario', values: col('cost') }] })"></div>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Revenue at risk</h3><span>unfilled work and empty seats after exits, TRY</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: d.basis.months, unit: 'TRY', height: 190, series: [
+              { name: 'With the plan', values: col('baseline_revenue_at_risk') }, { name: 'Scenario', values: col('revenue_at_risk') }] })"></div>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Overtime per person</h3><span>hours a month</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: d.basis.months, unit: 'h', zero: true, digits: 1, height: 190, target: d.kpis.find((k) => k.key === 'overtime')?.target, series: [
+              { name: 'With the plan', values: col('baseline_overtime'), color: charts.colors.reference, dashed: true, dashFrom: 0 },
+              { name: 'Scenario', values: col('overtime') }] })"></div>
+          </article>
+          <article class="card span-12 flush">
+            <div class="chart-title" style="padding:16px 18px 0"><h3>Where the money goes</h3><span x-text="`over ${d.basis.horizon_months} months, TRY`"></span></div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Cost</th><th class="right">With the plan</th><th class="right">Scenario</th><th class="right">Change</th></tr></thead>
+                <tbody>
+                  <template x-for="c in d.costs" :key="c.key">
+                    <tr><td x-text="c.label"></td><td class="right num" x-text="money(c.baseline)"></td><td class="right num" x-text="money(c.scenario)"></td>
+                      <td class="right num" :class="c.scenario - c.baseline > 0 ? 'down' : c.scenario - c.baseline < 0 ? 'up' : ''" x-text="signedMoney(c.scenario - c.baseline)"></td></tr>
+                  </template>
+                  <tr><td><b>Revenue at risk</b></td><td class="right num" x-text="money(sum('baseline_revenue_at_risk'))"></td><td class="right num" x-text="money(sum('revenue_at_risk'))"></td>
+                    <td class="right num" :class="d.impact.revenue_at_risk > 0 ? 'down' : d.impact.revenue_at_risk < 0 ? 'up' : ''" x-text="signedMoney(d.impact.revenue_at_risk)"></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="definition" style="padding:0 18px 16px">Net impact = (cost + revenue at risk with the plan) − (cost + revenue at risk with the scenario). Positive: the scenario is better for the business.</p>
+          </article>
+        </section>
+
+        <!-- ===== Each change on its own (FR-ANL-29) ===== -->
+        <section x-show="tab === 'changes'">
+          <article class="card" style="margin-bottom:14px">
+            <div class="chart-title"><h3>Net impact of each change on its own</h3><span>better (right) or worse (left) than the plan</span></div>
+            <div class="div-rows">
+              <template x-for="c in d.changes" :key="c.index">
+                <div class="div-row">
+                  <div><span x-text="c.label"></span><small x-text="changeNote(c)"></small></div>
+                  <div class="div-track"><i :class="(c.net ?? 0) >= 0 ? 'pos' : 'neg'" :style="divBar(c.net, d.changes.map((x) => x.net))"></i></div>
+                  <b :class="(c.net ?? 0) >= 0 ? 'up' : 'down'" x-text="c.suppressed ? 'hidden' : signedMoney(c.net)"></b>
+                </div>
+              </template>
+            </div>
+            <p class="definition" x-show="d.interaction !== null" x-text="`Together the changes give ${signedMoney(d.impact.net)}; their separate effects add up to ${signedMoney(d.impact.net - d.interaction)}. The difference (${signedMoney(d.interaction)}) comes from changes that interact, e.g. hires that relieve the overtime a freeze creates.`"></p>
+          </article>
+          <section class="card flush">
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Change</th><th class="right">People</th><th class="right">Headcount</th><th class="right">Labor cost</th><th class="right">One-off</th>
+                  <th class="right">Revenue at risk</th><th class="right">Exits</th><th class="right">Net</th></tr></thead>
+                <tbody>
+                  <template x-for="c in d.changes" :key="c.index">
+                    <tr><td><span x-text="c.label"></span><div class="tags"><template x-for="n in c.notes" :key="n"><span class="tag info" x-text="n"></span></template></div></td>
+                      <td class="right num" x-text="c.people ?? '—'"></td><td class="right num" x-text="signed(c.headcount_end)"></td>
+                      <td class="right num" x-text="c.suppressed ? 'hidden' : signedMoney(c.labor_cost)"></td><td class="right num" x-text="c.suppressed ? 'hidden' : signedMoney(c.one_off)"></td>
+                      <td class="right num" x-text="signedMoney(c.revenue_at_risk)"></td><td class="right num" x-text="signed(c.exits)"></td>
+                      <td class="right num" :class="(c.net ?? 0) >= 0 ? 'up' : 'down'" x-text="c.suppressed ? 'hidden' : signedMoney(c.net)"></td></tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <p class="definition" style="padding:0 18px 16px">Each row is the plan with only that change, against the plan. <i>People</i>: directly affected, e.g. pay adjustments, participants or the department's people. Pay figures of fewer than <span x-text="d.basis.min_group_size"></span> people are hidden.</p>
+          </section>
+        </section>
+
+        <!-- ===== Departments ===== -->
+        <section class="card flush" x-show="tab === 'departments'">
+          <div class="table-wrap">
+            <table class="table dept-table">
+              <thead><tr><th>Department</th><th class="right">Today</th><th class="right">Plan end</th><th class="right">Scenario end</th>
+                <th class="right">Exits</th><th class="right">Attrition a year</th><th class="right">Overtime / person</th><th class="right">Model</th>
+                <th class="right">Unfilled</th><th class="right">Cost</th></tr></thead>
+              <tbody>
+                <template x-for="r in d.departments" :key="r.department_id">
+                  <tr :style="r.changes.length ? '' : 'color: var(--ink-2)'">
+                    <td :class="`indent-${Math.min(r.depth, 2)}`"><b x-text="r.name"></b>
+                      <div class="tags"><template x-for="f in r.flags" :key="f"><span class="tag" :class="FLAGS[f]?.cls" x-text="FLAGS[f]?.label || f"></span></template></div>
+                      <div class="hidden-cell" x-show="r.suppressed" x-text="`fewer than ${d.basis.min_group_size} people: pay and overtime hidden`"></div></td>
+                    <td class="right num" x-text="r.current"></td>
+                    <td class="right num" x-text="round(r.baseline_end)"></td>
+                    <td class="right num"><b x-text="round(r.end)"></b> <small :class="r.end - r.baseline_end >= 0.5 ? 'up' : r.end - r.baseline_end <= -0.5 ? 'down' : 'muted'" x-show="Math.abs(r.end - r.baseline_end) >= 0.5" x-text="signed(Math.round(r.end - r.baseline_end))"></small></td>
+                    <td class="right num" x-text="`${r.baseline_exits} → ${r.exits}`"></td>
+                    <td class="right num" x-text="r.attrition === null ? '—' : `${r.baseline_attrition} → ${r.attrition} %`"></td>
+                    <td class="right num" x-text="r.overtime === null ? '—' : `${r.baseline_overtime} → ${r.overtime} h`"></td>
+                    <td class="right num" :class="r.model_effect > 0 ? 'down' : r.model_effect < 0 ? 'up' : ''" x-text="r.model_effect === null ? '—' : `${signed(r.model_effect)} %`"></td>
+                    <td class="right num" x-text="Math.abs(r.unfilled) < 0.05 ? '—' : `${signed(r.unfilled)} pm`"></td>
+                    <td class="right num" x-text="r.cost === null ? '—' : signedMoney(r.cost - r.baseline_cost)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="definition" style="padding:0 18px 16px">Own people of each department. <i>Model</i>: the change of voluntary attrition the attrition model expects from the new workload and pay. <i>Unfilled</i>: person-months of work nobody does, against the plan. <i>Cost</i>: labor and one-off costs over the horizon, against the plan. Grey rows have no change.</p>
+        </section>
+
+        <!-- ===== Skills (3.2.4) ===== -->
+        <section class="bento" x-show="tab === 'skills' && d.skills">
+          <template x-if="d.skills">
+            <article class="card span-4">
+              <div class="chart-title"><h3>Skills after the scenario</h3><span x-text="`${d.skills?.assessed} assessed people`"></span></div>
+              <div class="figures" x-show="!d.skills?.suppressed">
+                <div><small>Role readiness</small><b x-text="`${d.skills?.readiness_before} → ${d.skills?.readiness_after} %`"></b><span>share of the required levels held</span></div>
+                <div><small>People with gaps</small><b x-text="`${d.skills?.gap_people_before} → ${d.skills?.gap_people_after}`"></b><span x-text="`${d.skills?.trained} trained`"></span></div>
+              </div>
+              <div style="margin-top:12px" x-show="!d.skills?.suppressed">
+                <small class="muted">Short skills today</small>
+                <div class="tags"><template x-for="n in (d.skills?.short_before || [])" :key="n"><span class="tag" :class="(d.skills?.short_after || []).includes(n) ? 'bad' : 'good'" x-text="(d.skills?.short_after || []).includes(n) ? n : `${n} ✓`"></span></template></div>
+              </div>
+              <div class="kpi-hidden" x-show="d.skills?.suppressed" x-text="`Hidden: fewer than ${d.basis.min_group_size} assessed people`"></div>
+            </article>
+          </template>
+          <template x-if="d.skills">
+            <article class="card span-8 flush">
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Competency</th><th class="right">People who need it</th><th class="right">Coverage</th><th class="right">Below the level</th><th class="right">Missing levels</th></tr></thead>
+                  <tbody>
+                    <template x-for="c in (d.skills?.competencies || [])" :key="c.name">
+                      <tr><td x-text="c.name"></td><td class="right num" x-text="c.needed_before === c.needed_after ? c.needed_after : `${c.needed_before} → ${c.needed_after}`"></td>
+                        <td class="right num" x-text="`${c.coverage_before ?? '—'} → ${c.coverage_after ?? '—'} %`"></td>
+                        <td class="right num" x-text="`${c.gap_people_before} → ${c.gap_people_after}`"></td>
+                        <td class="right num" :class="c.gap_levels_after < c.gap_levels_before ? 'up' : ''" x-text="`${c.gap_levels_before} → ${c.gap_levels_after}`"></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+              <p class="definition" style="padding:0 18px 16px">Trainings bring the people who need a competency to the level, never beyond what their role requires; new hires are assumed to meet the levels of their role (the rules of skills intelligence).</p>
+            </article>
+          </template>
+        </section>
+
+        <!-- ===== Sensitivity (FR-ANL-30) ===== -->
+        <section class="card" x-show="tab === 'sensitivity'">
+          <div class="chart-title"><h3>How sure is the result?</h3><span>net impact when one assumption moves; the black mark is the estimate</span></div>
+          <div class="tornado">
+            <template x-for="s in d.sensitivity" :key="s.key">
+              <div class="t-row">
+                <div><span x-text="s.assumption"></span><small x-text="`${s.low_label} … ${s.high_label}`"></small></div>
+                <div class="t-track">
+                  <span class="zero" :style="`left:${axis(0)}%`"></span><span class="zero-lbl" :style="`left:${axis(0)}%`">0</span>
+                  <span class="range" :style="`left:${axis(Math.min(s.net_low, s.net_high))}%; width:${Math.max(axis(Math.max(s.net_low, s.net_high)) - axis(Math.min(s.net_low, s.net_high)), 0.6)}%`"></span>
+                  <span class="mark" :style="`left:${axis(d.impact.net)}%`"></span>
+                  <span class="lbl" :style="`left:${axis(Math.min(s.net_low, s.net_high))}%`" x-text="signedMoney(Math.min(s.net_low, s.net_high))"></span>
+                  <span class="lbl" :style="`left:${axis(Math.max(s.net_low, s.net_high))}%`" x-text="signedMoney(Math.max(s.net_low, s.net_high))" x-show="Math.abs(s.net_high - s.net_low) > axisSpan() * 0.12"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+          <p class="definition" x-text="sensitivityText()"></p>
+        </section>
+
+        <!-- ===== Compare scenarios (FR-ANL-31) ===== -->
+        <section class="card flush" x-show="tab === 'compare'">
+          <div style="padding:16px 18px 0">
+            <div class="compare-picks">
+              <template x-for="s in list" :key="s.id">
+                <label><input type="checkbox" :value="s.id" :checked="compareIds.includes(s.id)" @change="toggleCompare(s.id)"> <span x-text="s.name"></span></label>
+              </template>
+              <button class="btn sm" @click="runCompare()" :disabled="!compareIds.length">Compare</button>
+            </div>
+            <p class="muted" style="font-size:12.5px; margin:0 0 8px" x-show="comparison?.note" x-text="comparison?.note"></p>
+          </div>
+          <div class="table-wrap" x-show="comparison">
+            <table class="table">
+              <thead><tr><th>Scenario</th><th class="right">Headcount</th><th class="right">Total cost</th><th class="right">Revenue at risk</th>
+                <th class="right">Exits</th><th class="right">Overtime / person</th><th class="right">Cost ÷ revenue</th><th class="right">Readiness</th><th class="right">Net impact</th></tr></thead>
+              <tbody>
+                <template x-for="r in comparison?.rows || []" :key="r.scenario_id ?? 'base'">
+                  <tr :style="r.scenario_id === null ? 'color: var(--ink-2)' : ''">
+                    <td><b x-text="r.name"></b> <span class="chip" x-show="r.status" :class="STATUS[r.status]?.chip" x-text="STATUS[r.status]?.label"></span>
+                      <small class="muted" x-show="r.scenario_id !== null" x-text="` · ${r.changes} changes`"></small></td>
+                    <td class="right num" x-text="round(r.headcount_end)"></td>
+                    <td class="right num" :class="r.best.includes('total_cost') && 'best'" x-text="(r.best.includes('total_cost') ? '★ ' : '') + money(r.total_cost)"></td>
+                    <td class="right num" :class="r.best.includes('revenue_at_risk') && 'best'" x-text="(r.best.includes('revenue_at_risk') ? '★ ' : '') + money(r.revenue_at_risk)"></td>
+                    <td class="right num" :class="r.best.includes('exits') && 'best'" x-text="(r.best.includes('exits') ? '★ ' : '') + r.exits"></td>
+                    <td class="right num" :class="r.best.includes('overtime') && 'best'" x-text="(r.best.includes('overtime') ? '★ ' : '') + (r.overtime ?? '—') + ' h'"></td>
+                    <td class="right num" x-text="num.format(r.cost_share, '%')"></td>
+                    <td class="right num" :class="r.best.includes('readiness') && 'best'" x-text="r.readiness === null ? '—' : (r.best.includes('readiness') ? '★ ' : '') + r.readiness + ' %'"></td>
+                    <td class="right num" :class="r.best.includes('net') ? 'best' : r.net < 0 ? 'down' : ''" x-text="r.scenario_id === null ? '—' : (r.best.includes('net') ? '★ ' : '') + signedMoney(r.net)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="definition" style="padding:0 18px 16px">Every scenario against the same plan over <span x-text="comparison?.horizon_months || d.basis.horizon_months"></span> months. ★ marks the best value of each measure; the decision weighs them together with what the figures do not show.</p>
+        </section>
+
+        <!-- ===== Monthly figures ===== -->
+        <section class="card flush" x-show="tab === 'table'">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Month</th><th class="right">Plan</th><th class="right">Scenario</th><th class="right">Capacity planned</th><th class="right">Hires</th>
+                <th class="right">Exits (plan → scenario)</th><th class="right">Layoffs</th><th class="right">Labor cost (plan → scenario)</th><th class="right">One-off</th>
+                <th class="right">Revenue at risk</th><th class="right">Overtime / person</th></tr></thead>
+              <tbody>
+                <template x-for="m in d.months" :key="m.month">
+                  <tr><td x-text="num.monthLong(m.month)"></td><td class="right num" x-text="round(m.baseline_headcount)"></td><td class="right num" x-text="round(m.headcount)"></td>
+                    <td class="right num" x-text="round(m.demand)"></td><td class="right num" x-text="m.hires"></td>
+                    <td class="right num" x-text="`${m.baseline_exits} → ${m.exits}`"></td><td class="right num" x-text="m.layoffs || '—'"></td>
+                    <td class="right num" x-text="`${money(m.baseline_cost)} → ${money(m.cost)}`"></td><td class="right num" x-text="m.one_off ? money(m.one_off) : '—'"></td>
+                    <td class="right num" x-text="`${money(m.baseline_revenue_at_risk)} → ${money(m.revenue_at_risk)}`"></td>
+                    <td class="right num" x-text="`${m.baseline_overtime ?? '—'} → ${m.overtime ?? '—'} h`"></td></tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ===== Method ===== -->
+        <section class="bento" x-show="tab === 'method'">
+          <article class="card span-7">
+            <div class="chart-title"><h3>How the simulation works</h3></div>
+            <dl class="method">
+              <dt>The baseline</dt>
+              <dd x-text="`The workforce forecast with ${d.basis.plan_name ? `the plan “${d.basis.plan_name}”` : 'the historical trend'}: exits at the attrition measured over ${d.method.history}, signed hires and known leavers, and hires that keep every department at the headcount its work needs.`"></dd>
+              <dt>Changes</dt>
+              <dd>Hires add capacity beyond the work; a reduction removes work (by not replacing leavers, or by layoffs at once); a freeze stops hiring; a move takes people and their work to another department; raises and pay adjustments change pay from their month; bonuses, trainings and programmes are one-off costs; a retention programme changes attrition by the given share.</dd>
+              <dt>Overtime and capacity</dt>
+              <dd x-text="`Fewer people than the work needs show up as overtime (${100 * d.method.overtime_absorption} % of the missing hours), more people relieve it. Overtime is paid at ${d.method.overtime_multiplier} × the hourly pay.`"></dd>
+              <dt>Behavioural effects</dt>
+              <dd x-text="d.method.model ? `The attrition model (AUC ${d.method.model_auc}) rates the ${d.method.model_people} scored people again with the new overtime, pay against peers and time since the last raise; a department's exit rate changes by the voluntary share of exits (${d.method.voluntary_share} %) × the change of their risk. Only groups are reported.` : 'No attrition model is trained, so workload and pay do not change attrition. Train one under Attrition risk.'"></dd>
+              <dt>Business impact</dt>
+              <dd x-text="`Labor cost: headcount × pay per head with the raises, bonuses and overtime pay. One-off: hiring (${d.method.hiring_cost_months} months of pay a hire), severance (${d.method.severance_months} months), bonuses, trainings, programmes. Revenue at risk: person-months of unfilled work and of seats empty for the lead time (${d.method.lead_time_days} days) after an exit × revenue per employee × ${100 * d.method.unfilled_revenue_share} %.`"></dd>
+            </dl>
+          </article>
+          <article class="card span-5">
+            <div class="chart-title"><h3>Measured inputs</h3><span x-text="d.method.history"></span></div>
+            <div class="figures">
+              <div><small>Attrition</small><b x-text="num.format(d.method.attrition_rate, '%')"></b><span x-text="`a year · ${d.method.voluntary_share} % voluntary`"></span></div>
+              <div><small>Pay per head</small><b x-text="money(d.method.cost_per_head)"></b><span>a month, latest payroll</span></div>
+              <div><small>Revenue per employee</small><b x-text="money(d.method.revenue_per_employee)"></b><span>a month</span></div>
+              <div><small>Lead time</small><b x-text="`${d.method.lead_time_days} days`"></b><span>requisition to accepted offer</span></div>
+              <div><small>Full-time month</small><b x-text="`${d.method.fte_hours} h`"></b><span>recent months</span></div>
+              <div><small>Objectives</small><b x-text="`${signed(d.basis.revenue_growth_pct)} %`"></b><span x-text="`revenue · raise ${d.basis.salary_increase_pct} % in ${MONTH_NAMES[d.basis.salary_increase_month - 1]}`"></span></div>
+            </div>
+            <p class="definition">The business rules (hiring cost, severance, overtime absorption, revenue lost to unfilled work, sensitivity ranges) are set in config.yaml under analytics.scenarios.</p>
+          </article>
+        </section>
+      </div>
+    </template>
+
+    <!-- Scenario editor (FR-ANL-27) -->
+    <div class="modal-backdrop fade-in" x-show="editor" x-cloak @keydown.escape.window="editor = false" @click.self="editor = false">
+      <form class="modal" @submit.prevent="save()" novalidate style="max-width:860px; max-height:92vh; overflow-y:auto">
+        <h2 x-text="form.id ? 'Edit scenario' : 'New scenario'"></h2>
+        <p class="sub">Changes on top of a workforce plan. Preview the impact before you save; an executive decides once it is submitted.</p>
+        <div class="form-error" x-show="formError" x-text="formError"></div>
+        <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="e.g. Backend capacity relief"></div>
+        <div class="field"><label>Why <span class="muted">(the problem it solves)</span></label><textarea class="input" rows="2" x-model="form.description"></textarea></div>
+        <div class="grid-2">
+          <div class="field"><label>Starts from</label><select class="input" x-model="form.plan_id">
+            <option value="" x-text="approvedPlan() ? `Approved plan: ${approvedPlan().name}` : 'Approved plan (none: historical trend)'"></option>
+            <template x-for="p in plans.filter((x) => x.status !== 'approved')" :key="p.id"><option :value="String(p.id)" :selected="String(p.id) === form.plan_id" x-text="`${p.name} (${p.status})`"></option></template>
+          </select></div>
+          <div class="field"><label>Horizon</label><select class="input" x-model.number="form.horizon_months"><option :value="6">6 months</option><option :value="12">12 months</option><option :value="24">24 months</option></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Revenue growth <span class="muted">(% a year; empty: the plan's)</span></label><input class="input num" type="number" step="0.5" x-model="form.revenue_growth_pct" placeholder="the plan's"></div>
+          <div class="field"><label>Yearly pay raise <span class="muted">(%; empty: the plan's)</span></label><input class="input num" type="number" min="0" step="0.5" x-model="form.salary_increase_pct" placeholder="the plan's"></div>
+        </div>
+
+        <label class="label" style="margin-top:6px">Changes</label>
+        <template x-for="(c, i) in form.changes" :key="c._key">
+          <div class="change-form">
+            <div class="head"><span class="kind tag" x-text="KINDS[c.kind].short"></span><b x-text="KINDS[c.kind].label"></b>
+              <button type="button" class="link-btn" @click="form.changes.splice(i, 1)">Remove</button></div>
+            <div class="grid">
+              <div class="field" x-show="c.kind === 'hire'"><label>Role</label><select class="input" x-model="c.position_id" @change="roleChosen(c)">
+                <option value="">Any role</option><template x-for="p in positions" :key="p.id"><option :value="String(p.id)" :selected="String(p.id) === c.position_id" x-text="`${p.title} (${p.department_name})`"></option></template></select></div>
+              <div class="field"><label x-text="c.kind === 'transfer' ? 'From' : 'Department'"></label><select class="input" x-model="c.department_id" :disabled="c.kind === 'hire' && !!c.position_id">
+                <option value="" x-text="['hire', 'reduce', 'transfer'].includes(c.kind) ? 'Choose…' : 'Whole company'"></option>
+                <template x-for="dep in departments" :key="dep.id"><option :value="String(dep.id)" :selected="String(dep.id) === c.department_id" x-text="' '.repeat(dep.depth) + dep.name"></option></template></select></div>
+              <div class="field" x-show="c.kind === 'transfer'"><label>To</label><select class="input" x-model="c.target_department_id">
+                <option value="">Choose…</option><template x-for="dep in departments" :key="dep.id"><option :value="String(dep.id)" :selected="String(dep.id) === c.target_department_id" x-text="' '.repeat(dep.depth) + dep.name"></option></template></select></div>
+              <div class="field" x-show="c.kind === 'training'"><label>Competency</label><select class="input" x-model="c.competency_id">
+                <option value="">Choose…</option><template x-for="x in competencies" :key="x.id"><option :value="String(x.id)" :selected="String(x.id) === c.competency_id" x-text="x.name"></option></template></select></div>
+              <div class="field" x-show="c.kind === 'training'"><label>Level reached</label><select class="input" x-model="c.level"><template x-for="l in [1, 2, 3, 4, 5]" :key="l"><option :value="String(l)" :selected="String(l) === c.level" x-text="l"></option></template></select></div>
+              <div class="field" x-show="['hire', 'reduce', 'transfer', 'training'].includes(c.kind)"><label x-text="{ transfer: 'People (empty: all)', training: 'Most participants' }[c.kind] || 'People'"></label><input class="input num" type="number" min="1" x-model="c.people" :placeholder="c.kind === 'transfer' ? 'all (merge)' : c.kind === 'training' ? 'everyone who needs it' : ''"></div>
+              <div class="field" x-show="c.kind === 'reduce'"><label>How</label><select class="input" x-model="c.mode"><option value="attrition">Not replacing leavers</option><option value="layoff">Layoffs</option></select></div>
+              <div class="field" x-show="['raise', 'pay_equity', 'retention', 'bonus'].includes(c.kind)"><label x-text="{ raise: 'Raise (%)', pay_equity: 'Floor below median (%)', retention: 'Attrition change (%)', bonus: '… or % of monthly pay' }[c.kind]"></label><input class="input num" type="number" step="0.5" x-model="c.percent"></div>
+              <div class="field" x-show="['hire', 'bonus', 'retention', 'training'].includes(c.kind)"><label x-text="{ hire: 'Monthly pay (empty: dept.)', bonus: 'Bonus a person (TRY)', retention: 'Cost a month (TRY)', training: 'Cost a person (TRY)' }[c.kind]"></label><input class="input num" type="number" min="0" step="500" x-model="c.amount" :placeholder="c.kind === 'training' ? 'default' : ''"></div>
+              <div class="field"><label x-text="c.kind === 'bonus' || c.kind === 'transfer' || c.kind === 'training' ? 'Month' : 'From'"></label><select class="input" x-model="c.start_month"><template x-for="m in months" :key="m"><option :value="m" :selected="m === c.start_month" x-text="num.monthLong(m)"></option></template></select></div>
+              <div class="field" x-show="['freeze', 'retention'].includes(c.kind)"><label>Until</label><select class="input" x-model="c.end_month"><option value="">Horizon end</option><template x-for="m in months" :key="m"><option :value="m" :selected="m === c.end_month" x-text="num.monthLong(m)"></option></template></select></div>
+              <div class="field" style="grid-column: 1 / -1"><label>Note</label><input class="input" x-model="c.note" placeholder="optional"></div>
+            </div>
+            <p class="help" x-text="KINDS[c.kind].help"></p>
+          </div>
+        </template>
+        <div class="add-row">
+          <select class="input" x-model="newKind"><template x-for="(k, key) in KINDS" :key="key"><option :value="key" x-text="k.label"></option></template></select>
+          <button type="button" class="btn sm light" @click="addChange()">Add change</button>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn light" @click="editor = false; dropDraft()">Cancel</button>
+          <button type="button" class="btn light" @click="previewForm()" :disabled="busy">Preview impact</button>
+          <button class="btn" :disabled="busy">Save draft</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Decision (FR-ANL-32) -->
+    <div class="modal-backdrop fade-in" x-show="decision" x-cloak @keydown.escape.window="decision = false" @click.self="decision = false">
+      <form class="modal" @submit.prevent="decide()" novalidate style="max-width:520px">
+        <h2 x-text="decisionForm.accept ? 'Accept the scenario' : 'Reject the scenario'"></h2>
+        <p class="sub" x-text="d ? `Net impact ${signedMoney(d.impact.net)} over ${d.basis.horizon_months} months. ${decisionForm.accept ? 'HR can then turn it into a workforce plan.' : 'HR and the author are told the reason.'}` : ''"></p>
+        <div class="form-error" x-show="decisionError" x-text="decisionError"></div>
+        <div class="field"><label x-text="decisionForm.accept ? 'Note (optional)' : 'Reason'"></label><textarea class="input" rows="3" x-model="decisionForm.note"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="decision = false">Cancel</button>
+          <button class="btn" :class="!decisionForm.accept && 'danger'" :disabled="busy" x-text="decisionForm.accept ? 'Accept' : 'Reject'"></button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script>
+  const DRAFT_KEY = 'hrm.scenarioDraft';
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const STATUS = {
+    draft: { label: 'Draft', chip: 'orange' }, submitted: { label: 'Waiting for decision', chip: 'blue' },
+    accepted: { label: 'Accepted', chip: 'green' }, rejected: { label: 'Rejected', chip: 'red' },
+  };
+  const KINDS = {
+    hire: { label: 'Hire people', short: 'Hire', help: 'Recruitment plan: more capacity in a department from a month. New people in a role are assumed to meet its required skill levels; recruiting must start one lead time earlier.' },
+    reduce: { label: 'Reduce headcount', short: 'Reduce', help: 'Less work in a department (automation, a smaller product). Not replacing leavers is slow but free; layoffs are immediate and cost severance.' },
+    freeze: { label: 'Hiring freeze', short: 'Freeze', help: 'No new hires (signed people still join). The work stays, so the rest of the team absorbs it as overtime.' },
+    transfer: { label: 'Move people (restructuring)', short: 'Move', help: 'People move with their work to another department; leave "People" empty to merge the whole department.' },
+    raise: { label: 'Pay raise', short: 'Raise', help: 'A raise beyond the plan\'s. The attrition model sees it as recent progress (time since the last raise).' },
+    pay_equity: { label: 'Pay adjustment toward peers', short: 'Pay equity', help: 'Everyone paid more than the given percent below the median of their position is lifted to that floor. Only totals are shown.' },
+    bonus: { label: 'One-off bonus', short: 'Bonus', help: 'A one-off payment per person or in percent of monthly pay. The attrition model does not measure its effect.' },
+    retention: { label: 'Retention programme', short: 'Retention', help: 'Your estimate of how much a programme (stay interviews, mentoring, a new commission plan) changes attrition, e.g. −20 %, and what it costs a month.' },
+    training: { label: 'Training', short: 'Training', help: 'People whose role requires the competency above their level take part, the largest gaps first, and reach the level (never more than their role requires).' },
+  };
+  const FLAGS = {
+    understaffed: { label: 'work undone', cls: 'bad' }, overtime: { label: 'overtime ↑', cls: 'bad' },
+    attrition_up: { label: 'attrition ↑', cls: 'bad' }, attrition_down: { label: 'attrition ↓', cls: 'good' },
+    seats: { label: 'over planned seats', cls: 'info' }, experts: { label: 'scarce experts', cls: 'bad' },
+  };
+
+  function scenariosPage() {
+    const params = new URLSearchParams(location.search);
+    let keys = 0;
+    return {
+      list: [], current: null, d: null, preview: false, loading: false, error: null, isExecutive: false,
+      selected: params.get('scenario') || '', tab: params.get('tab') || 'overview', allAlerts: false,
+      departments: [], positions: [], competencies: [], plans: [], months: [],
+      editor: false, form: { changes: [] }, formError: null, busy: false, newKind: 'hire',
+      decision: false, decisionForm: { accept: true, note: '' }, decisionError: null,
+      compareIds: [], comparison: null,
+      tabs() {
+        const t = [{ key: 'overview', label: 'Overview' }, { key: 'changes', label: 'Each change' }, { key: 'departments', label: 'Departments' }];
+        if (this.d?.skills) t.push({ key: 'skills', label: 'Skills' });
+        t.push({ key: 'sensitivity', label: 'Sensitivity' });
+        if (!this.preview) t.push({ key: 'compare', label: 'Compare scenarios' });
+        t.push({ key: 'table', label: 'Monthly figures' }, { key: 'method', label: 'Method' });
+        return t;
+      },
+      async init() {
+        const user = await window.session;
+        this.isExecutive = user.roles.includes('executive');
+        const today = new Date();
+        this.months = Array.from({ length: 25 }, (_, i) => {
+          const m = new Date(today.getFullYear(), today.getMonth() + i, 1);
+          return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+        });
+        const [tree, positions, competencies, plans] = await Promise.all([
+          api.get('/api/departments/tree'), api.get('/api/positions'), api.get('/api/competencies'), api.get('/api/analytics/workforce-plans')]);
+        this.departments = this.flatten(tree);
+        this.positions = positions.sort((a, b) => a.title.localeCompare(b.title));
+        this.competencies = competencies.sort((a, b) => a.name.localeCompare(b.name));
+        this.plans = plans;
+        this.$watch('tab', () => this.remember());
+        await this.loadList();
+        const first = this.list.find((s) => String(s.id) === this.selected) || this.list[0];
+        if (first) await this.select(String(first.id));
+        this.restoreDraft();
+      },
+      // The session can expire while a scenario is being edited (NFR-SEC-03): the form is kept in this tab
+      // until it is saved, so signing in again brings the editor back as it was.
+      keepDraft() { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(this.form)); },
+      dropDraft() { sessionStorage.removeItem(DRAFT_KEY); },
+      restoreDraft() {
+        const saved = sessionStorage.getItem(DRAFT_KEY);
+        if (!saved) return;
+        this.dropDraft();
+        try {
+          this.form = JSON.parse(saved);
+          this.form.changes.forEach((c) => { c._key = ++keys; });
+          this.formError = null;
+          this.editor = true;
+          Alpine.store('toast').show('Your unsaved scenario was restored');
+        } catch { /* an unreadable draft is dropped */ }
+      },
+      flatten(nodes, depth = 0) {
+        return nodes.flatMap((n) => [{ id: n.id, name: n.name, depth }, ...this.flatten(n.children || [], depth + 1)]);
+      },
+      remember() {
+        if (this.preview) return;
+        const q = new URLSearchParams({ tab: this.tab });
+        if (this.selected) q.set('scenario', this.selected);
+        history.replaceState(null, '', `?${q}`);
+      },
+      async loadList() {
+        this.list = await api.get('/api/analytics/scenarios');
+        if (!this.compareIds.length) this.compareIds = this.list.map((s) => s.id);
+      },
+      async select(id) {
+        this.selected = String(id);
+        this.current = this.list.find((s) => String(s.id) === this.selected) || null;
+        this.preview = false;
+        if (this.tab === 'compare' && !this.comparison) this.runCompare();
+        await this.loadResult();
+      },
+      async loadResult() {
+        if (!this.current) { this.d = null; return; }
+        this.loading = true;
+        this.error = null;
+        try {
+          this.d = await api.get(`/api/analytics/scenarios/${this.current.id}/result`);
+          if (this.tab === 'skills' && !this.d.skills) this.tab = 'overview';
+          this.remember();
+        } catch (err) { this.error = err.message; } finally { this.loading = false; }
+      },
+      async refresh(id) {
+        await this.loadList();
+        this.comparison = null;
+        await this.select(id ?? this.selected);
+      },
+      // ----- Helpers -----
+      col(key) { return this.d.months.map((m) => m[key]); },
+      sum(key) { return this.d.months.reduce((a, m) => a + (m[key] || 0), 0); },
+      round(v) { return v === null || v === undefined ? '—' : Math.round(v); },
+      signed(v) { return v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-GB', { maximumFractionDigits: 1 })}`; },
+      money(v) { return v === null || v === undefined ? '—' : `₺${num.compact(v)}`; },
+      signedMoney(v) { return v === null || v === undefined ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}₺${num.compact(Math.abs(v))}`; },
+      approvedPlan() { return this.plans.find((p) => p.status === 'approved'); },
+      changeNote(c) {
+        const parts = [];
+        if (c.headcount_end) parts.push(`${this.signed(c.headcount_end)} people at the end`);
+        if (Math.abs(c.exits) >= 0.1) parts.push(`${this.signed(c.exits)} exits`);
+        if (c.revenue_at_risk) parts.push(`revenue at risk ${this.signedMoney(c.revenue_at_risk)}`);
+        return parts.join(' · ');
+      },
+      divBar(value, all) {
+        const max = Math.max(...all.map((v) => Math.abs(v || 0)), 1);
+        const w = (50 * Math.abs(value || 0)) / max;
+        return (value || 0) >= 0 ? `left:50%; width:${w}%` : `left:${50 - w}%; width:${w}%`;
+      },
+      axisRange() {
+        const v = [0, this.d.impact.net, ...this.d.sensitivity.flatMap((s) => [s.net_low, s.net_high])];
+        const lo = Math.min(...v); const hi = Math.max(...v);
+        const pad = (hi - lo || 1) * 0.06;
+        return [lo - pad, hi + pad];
+      },
+      axisSpan() { const [lo, hi] = this.axisRange(); return hi - lo; },
+      axis(v) { const [lo, hi] = this.axisRange(); return (100 * (v - lo)) / (hi - lo); },
+      sensitivityText() {
+        if (!this.d?.sensitivity.length) return '';
+        const top = this.d.sensitivity[0];
+        const all = this.d.sensitivity.flatMap((s) => [s.net_low, s.net_high]);
+        const flips = Math.min(...all) < 0 && Math.max(...all) > 0;
+        return `The result depends most on ${top.assumption.toLowerCase()} (${this.signedMoney(Math.min(top.net_low, top.net_high))} … ${this.signedMoney(Math.max(top.net_low, top.net_high))}). `
+          + (flips ? 'Within these ranges the verdict can change: decide on the assumption you trust.' : 'Within these ranges the verdict stays the same.');
+      },
+      // ----- KPI tiles -----
+      kpiValue(k) {
+        if (k.unit === 'TRY') return `₺${num.compact(k.value)}`;
+        return Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+      },
+      kpiUnit(k) { return { '%': '%', h: ' h' }[k.unit] || ''; },
+      kpiNote(k) { return /^\d{4}-\d{2}$/.test(k.note || '') ? `end of ${num.monthLong(k.note)}` : (k.note || ''); },
+      delta(k) {
+        if (k.previous === null || k.value === null) return { text: '', cls: '' };
+        const diff = k.value - k.previous;
+        const arrow = diff > 0.0001 ? '▲' : diff < -0.0001 ? '▼' : '■';
+        let amount;
+        if (k.unit === '%') amount = `${Math.abs(diff).toFixed(1)} pts`;
+        else if (k.unit === 'TRY') amount = `₺${num.compact(Math.abs(diff))}`;
+        else amount = Number(Math.abs(diff).toFixed(1)).toLocaleString('en-GB');
+        const good = k.better === 'none' || Math.abs(diff) < 0.0001 ? '' : (diff < 0) === (k.better === 'down') ? 'good' : 'bad';
+        return { text: `${arrow} ${amount} vs ${k.compared_to}`, cls: good };
+      },
+      // ----- Compare -----
+      toggleCompare(id) {
+        this.compareIds = this.compareIds.includes(id) ? this.compareIds.filter((x) => x !== id) : [...this.compareIds, id];
+      },
+      async runCompare() {
+        if (!this.compareIds.length) return;
+        try {
+          const q = this.compareIds.slice(0, 6).map((id) => `ids=${id}`).join('&');
+          this.comparison = await api.get(`/api/analytics/scenarios/compare?${q}`);
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      // ----- Editor -----
+      blank(kind) {
+        const m = this.months;
+        const base = { _key: ++keys, kind, department_id: '', target_department_id: '', position_id: '', competency_id: '', people: '',
+          percent: '', amount: '', level: '3', mode: 'attrition', start_month: m[2], end_month: '', note: '' };
+        return { ...base, ...{
+          hire: { people: 2 }, reduce: { people: 2, start_month: m[1] }, freeze: { start_month: m[1], end_month: m[6] },
+          transfer: {}, raise: { percent: 5, start_month: m[3] }, pay_equity: { percent: 5, start_month: m[1] },
+          bonus: { amount: 10000 }, retention: { percent: -20, amount: 20000, start_month: m[1] }, training: {},
+        }[kind] };
+      },
+      toForm(s) {
+        const str = (v) => (v === null || v === undefined ? '' : String(v));
+        return {
+          id: s?.id ?? null, name: s?.name ?? '', description: s?.description ?? '', plan_id: str(s?.plan_id),
+          horizon_months: s?.horizon_months ?? 12, revenue_growth_pct: str(s?.revenue_growth_pct), salary_increase_pct: str(s?.salary_increase_pct),
+          changes: (s?.changes || []).map((c) => ({ ...this.blank(c.kind), ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, str(v)])), kind: c.kind, mode: c.mode || 'attrition' })),
+        };
+      },
+      body() {
+        const n = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+        const f = this.form;
+        return {
+          name: f.name, description: f.description, plan_id: n(f.plan_id), horizon_months: Number(f.horizon_months),
+          revenue_growth_pct: n(f.revenue_growth_pct), salary_increase_pct: n(f.salary_increase_pct),
+          changes: f.changes.map((c) => ({
+            kind: c.kind, department_id: n(c.department_id), target_department_id: c.kind === 'transfer' ? n(c.target_department_id) : null,
+            position_id: c.kind === 'hire' ? n(c.position_id) : null, competency_id: c.kind === 'training' ? n(c.competency_id) : null,
+            people: n(c.people), percent: n(c.percent), amount: n(c.amount), level: c.kind === 'training' ? n(c.level) : null,
+            mode: c.kind === 'reduce' ? c.mode : null, start_month: c.start_month, end_month: ['freeze', 'retention'].includes(c.kind) ? (c.end_month || null) : null,
+            note: c.note || null,
+          })),
+        };
+      },
+      newScenario() { this.form = this.toForm(null); this.form.changes = [this.blank('hire')]; this.formError = null; this.editor = true; },
+      edit() { this.form = this.toForm(this.current); this.formError = null; this.editor = true; },
+      addChange() { this.form.changes.push(this.blank(this.newKind)); },
+      roleChosen(c) {
+        const p = this.positions.find((x) => String(x.id) === c.position_id);
+        if (p) c.department_id = String(p.department_id);
+      },
+      async previewForm() {
+        this.busy = true;
+        this.formError = null;
+        this.keepDraft();
+        try {
+          this.d = await api.post('/api/analytics/scenarios/simulate', { ...this.body(), name: this.form.name || 'Preview' });
+          this.preview = true;
+          this.editor = false;
+          if (this.tab === 'compare' || (this.tab === 'skills' && !this.d.skills)) this.tab = 'overview';
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch (err) { this.formError = err.message; } finally { this.busy = false; }
+      },
+      async save() {
+        this.busy = true;
+        this.formError = null;
+        this.keepDraft();
+        try {
+          const saved = this.form.id ? await api.request('PUT', `/api/analytics/scenarios/${this.form.id}`, this.body())
+            : await api.post('/api/analytics/scenarios', this.body());
+          Alpine.store('toast').show(`${saved.name} saved as a draft`);
+          this.dropDraft();
+          this.editor = false;
+          await this.refresh(saved.id);
+        } catch (err) {
+          this.formError = err.message;
+          if (!this.editor) { this.editor = true; }
+        } finally { this.busy = false; }
+      },
+      discardPreview() { this.preview = false; this.dropDraft(); this.select(this.selected); },
+      // ----- Life cycle -----
+      async submit() {
+        try {
+          await api.post(`/api/analytics/scenarios/${this.current.id}/submit`);
+          Alpine.store('toast').show('Submitted: the executives are asked to decide');
+          await this.refresh();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      openDecision(accept) { this.decisionForm = { accept, note: '' }; this.decisionError = null; this.decision = true; },
+      async decide() {
+        this.busy = true;
+        try {
+          await api.post(`/api/analytics/scenarios/${this.current.id}/decide`, { accept: this.decisionForm.accept, note: this.decisionForm.note || null });
+          Alpine.store('toast').show(this.decisionForm.accept ? 'Scenario accepted' : 'Scenario rejected');
+          this.decision = false;
+          await this.refresh();
+        } catch (err) { this.decisionError = err.message; } finally { this.busy = false; }
+      },
+      async toPlan() {
+        try {
+          const s = await api.post(`/api/analytics/scenarios/${this.current.id}/plan`);
+          Alpine.store('toast').show(`Draft workforce plan “${s.result_plan_name}” created`);
+          this.plans = await api.get('/api/analytics/workforce-plans');
+          await this.refresh();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async copy() {
+        try {
+          const c = await api.post(`/api/analytics/scenarios/${this.current.id}/copy`);
+          await this.refresh(c.id);
+          this.edit();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async remove() {
+        if (!confirm(`Delete “${this.current.name}”?`)) return;
+        try {
+          await api.delete(`/api/analytics/scenarios/${this.current.id}`);
+          Alpine.store('toast').show('Scenario deleted');
+          this.selected = '';
+          await this.loadList();
+          this.comparison = null;
+          if (this.list.length) await this.select(String(this.list[0].id)); else { this.current = null; this.d = null; }
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+    };
+  }
+</script>
+</body>
+</html>

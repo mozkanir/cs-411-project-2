@@ -111,11 +111,13 @@
           <p x-show="$store.session.has('hr', 'executive')">Workforce planning forecasts staffing, capacity and personnel costs from the business objectives and the history.</p>
           <p>Attrition risk predicts who may leave in the next year and why, so HR and managers can act before people decide.</p>
           <p>Skills intelligence shows where the organization lacks skills, who is ready for which role and which training closes the gaps.</p>
+          <p x-show="$store.session.has('hr', 'executive')">Scenario analysis simulates hires, reductions, restructuring, pay and trainings and shows their business impact before an executive decides.</p>
           <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:14px">
             <a class="btn lime" href="/analytics.html">Open the HR dashboard</a>
             <a class="btn light" href="/planning.html" x-show="$store.session.has('hr', 'executive')">Workforce planning</a>
             <a class="btn light" href="/retention.html">Attrition risk</a>
             <a class="btn light" href="/skills-intelligence.html">Skills intelligence</a>
+            <a class="btn light" href="/scenarios.html" x-show="$store.session.has('hr', 'executive')">Scenario analysis</a>
           </div>
         </article>
       </template>

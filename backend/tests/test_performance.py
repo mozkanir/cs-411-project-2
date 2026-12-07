@@ -1,4 +1,4 @@
-"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-07).
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-08).
 
 The company is built once for this module with the seed generator: 5,000 employees
 with contracts, salary components, leave, a month of attendance (about 100,000
@@ -165,3 +165,18 @@ def test_nfr_perf_07_skills_intelligence_within_two_seconds(company):
     response, seconds = timed(lambda: client.get("/api/analytics/skills"))
     assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
     assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
+
+
+def test_nfr_perf_08_scenario_simulation_and_comparison_within_three_seconds(company):
+    client, _settings, _result = company
+    login(client, "hr")
+    scenarios = client.get("/api/analytics/scenarios").json()
+    assert len(scenarios) == 4, "the seeded company has four scenarios"
+    for s in scenarios:
+        response, seconds = timed(lambda i=s["id"]: client.get(f"/api/analytics/scenarios/{i}/result"))
+        assert response.status_code == 200, s["name"]
+        assert seconds < 3.0, f"{s['name']} took {seconds:.2f}s"
+    response, seconds = timed(lambda: client.get("/api/analytics/scenarios/compare",
+                                                 params={"ids": [s["id"] for s in scenarios]}))
+    assert response.status_code == 200 and len(response.json()["rows"]) == 5
+    assert seconds < 3.0, f"comparing four scenarios took {seconds:.2f}s"

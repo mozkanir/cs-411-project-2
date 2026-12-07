@@ -36,6 +36,7 @@ const ICONS = {
   trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  branch: '<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.5-11.2 7"/>',
   org: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
 };
 
@@ -106,6 +107,7 @@ const NAV = [
       { key: 'planning', label: 'Workforce planning', href: '/planning.html', icon: 'trend', roles: ['hr', 'executive'] },
       { key: 'retention', label: 'Attrition risk', href: '/retention.html', icon: 'pulse' },
       { key: 'skills-intel', label: 'Skills intelligence', href: '/skills-intelligence.html', icon: 'grid' },
+      { key: 'scenarios', label: 'Scenario analysis', href: '/scenarios.html', icon: 'branch', roles: ['hr', 'executive'] },
     ],
   },
   {

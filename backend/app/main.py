@@ -17,6 +17,7 @@ from app.analytics.attrition import router as attrition_router
 from app.analytics.business import router as business_router
 from app.analytics.dashboard import router as analytics_router
 from app.analytics.planning import router as planning_router
+from app.analytics.scenarios import router as scenarios_router
 from app.analytics.skills import router as skills_router
 from app.config import Settings, get_settings
 from app.core_hr.attendance import router as attendance_router
@@ -118,6 +119,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.include_router(planning_router.router)
     app.include_router(attrition_router.router)
     app.include_router(skills_router.router)
+    app.include_router(scenarios_router.router)
 
     # Static front end, mounted last so that /api routes take precedence.
     if settings.frontend_path.is_dir():

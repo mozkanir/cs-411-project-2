@@ -264,19 +264,72 @@ def _tree_order(departments, ids: set[int]) -> list[tuple[object, int]]:
     return ordered
 
 
-def forecast(db: Session, settings: Settings, user, department_id: int | None = None, plan_id: int | None = None,
-             horizon: int | None = None, trend: bool = False) -> Forecast:
-    """The forecast for the company or a department: with ``plan_id``, that plan; with ``trend``, no plan;
-    otherwise the approved plan, or the historical trend when no plan is approved."""
+@dataclass
+class Measured:
+    """Everything the history says, measured once for the whole company, and the projection of every
+    department. The forecast aggregates it for a scope; scenario analysis (3.2.5) changes its inputs."""
+
+    today: date
+    plan: WorkforcePlan | None
+    objectives: _Objectives
+    horizon: int
+    history: list
+    earlier: list
+    future: list
+    departments: list
+    records: list
+    people_of: dict[int, list]
+    revenue: dict
+    company_timeline: kpis.Timeline
+    depts: dict[int, _Dept]
+    company_rate: float
+    availability: dict[int, dict[int, list[float]]]  # {department: {calendar month: [scheduled, lost]}}
+    overtime: Counter                                # overtime hours of the recent months, per department
+    recent: set
+    fte_hours: float | None                          # hours of a full-time month, in the recent months
+    pay: dict
+    paid_months: list
+    cost_window: set
+    company_base: float | None
+    raises: list[float]
+    hired: list[tuple[int | None, int, int | None]]  # (department, days to hire, days to fill) of past hires
+    open_seats: Counter
+    planned_seats: dict[int, int]
+
+    def per_head(self, buckets) -> float | None:
+        buckets = list(buckets)
+        paid = sum(b[2] for b in buckets)
+        return sum(b[0] - b[1] for b in buckets) / paid if paid else None
+
+    def lead_time(self, scope_ids: set[int]) -> tuple[float | None, float]:
+        """(average days from application to hire, lead time) of the past hires into the scope."""
+        facts = [f for f in self.hired if f[0] in scope_ids]
+        time_to_hire = kpis.mean(f[1] for f in facts)
+        time_to_fill = kpis.mean(f[2] for f in facts if f[2] is not None)
+        return time_to_hire, time_to_fill or time_to_hire or DEFAULT_LEAD_DAYS
+
+    def voluntary_share(self, involuntary: set[str]) -> float:
+        """Share of the history's exits that people chose (the rest the company decided)."""
+        first, last = kpis.bounds(self.history[0])[0], kpis.bounds(self.history[-1])[1]
+        left = [r for r in self.records if r.termination_date and first <= r.termination_date <= last]
+        if not left:
+            return 1.0
+        return sum(1 for r in left if (r.termination_reason or "").strip() not in involuntary) / len(left)
+
+
+def choose_plan(db: Session, plan_id: int | None = None, trend: bool = False) -> WorkforcePlan | None:
+    """``plan_id``'s plan, no plan for the trend, otherwise the approved plan (None when there is none)."""
+    if trend:
+        return None
+    return _get(db, plan_id) if plan_id else next(iter(repo.approved(db)), None)
+
+
+def measure(db: Session, settings: Settings, plan: WorkforcePlan | None, horizon: int | None = None) -> Measured:
+    """Gather the history through the other modules' services, measure it per department and project
+    every department with the objectives of ``plan`` (the historical trend when None)."""
     cfg = settings.analytics.planning
-    k_min = settings.analytics.min_group_size
     hours_per_day = settings.working_time.standard_hours_per_day
     today = date.today()
-
-    if trend:
-        plan = None
-    else:
-        plan = _get(db, plan_id) if plan_id else next(iter(repo.approved(db)), None)
     h = horizon or (plan.horizon_months if plan else cfg.horizon_months)
     history = kpis.last_months(today, cfg.history_months)
     earlier = kpis.last_months(today, 2 * cfg.history_months)[:cfg.history_months]
@@ -285,14 +338,6 @@ def forecast(db: Session, settings: Settings, user, department_id: int | None = 
 
     # ----- Gather -----
     departments = organization.list_departments(db)
-    if department_id is not None:
-        root = organization.get_department(db, department_id)
-        scope_ids = kpis.subtree(departments, root.id)
-        label = root.name + (" with sub-departments" if len(scope_ids) > 1 else "")
-    else:
-        scope_ids, label = {d.id for d in departments}, "Whole company"
-    company = department_id is None
-
     records = employees.workforce(db, kpis.bounds(earlier[0])[0], kpis.bounds(future[-1])[1])
     people_of: dict[int, list] = defaultdict(list)
     for r in records:
@@ -327,11 +372,6 @@ def forecast(db: Session, settings: Settings, user, department_id: int | None = 
         d.supply, d.supply_exits, _ = fc.project(d.current, d.rate, d.joining, d.leaving)
         d.plan, d.plan_exits, d.new_hires = fc.project(d.current, d.rate, d.joining, d.leaving, d.demand)
         depts[dep_id] = d
-    in_scope = [d for d in depts.values() if d.id in scope_ids]
-    scope_people = [p for d in in_scope for p in people_of.get(d.id, [])]
-    scope_timeline = kpis.Timeline(scope_people)
-    current = sum(d.current for d in in_scope)
-    small = current < k_min
 
     # ----- Capacity: availability by calendar month and recent overtime (FR-ANL-13) -----
     leave_by = defaultdict(list)
@@ -343,26 +383,27 @@ def forecast(db: Session, settings: Settings, user, department_id: int | None = 
     recent = set(tracked[-OVERTIME_MONTHS:])
     workdays = kpis.Workdays(hist_start, hist_end)
     codes = set(settings.analytics.absence_leave_codes)
-    by_calendar: dict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])  # scheduled, lost
+    availability: dict[int, dict[int, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0]))
     overtime = Counter()
-    for p in scope_people:
-        for m in history:
-            span = kpis.employed_days(p.hire_date, p.termination_date, m)
-            if span is None:
-                continue
-            t = totals.get((p.id, *m))
-            v = kpis.absence(workdays, span, leave_by.get(p.id, []), codes, t.days_present if t else 0, m in tracked)
-            bucket = by_calendar[m[1]]
-            bucket[0] += v["expected"] + v["planned_leave"]
-            bucket[1] += v["absence_leave"] + v["planned_leave"] + v["unexcused"]
-            if t and m in recent:
-                overtime[p.department_id] += t.overtime_hours
-    scheduled = sum(b[0] for b in by_calendar.values())
-    overall = 1 - sum(b[1] for b in by_calendar.values()) / scheduled if scheduled else None
-    availability = {cm: 1 - b[1] / b[0] for cm, b in by_calendar.items() if b[0]}
+    for dep_id, people in people_of.items():
+        by_calendar = availability[dep_id]  # scheduled, lost
+        for p in people:
+            for m in history:
+                span = kpis.employed_days(p.hire_date, p.termination_date, m)
+                if span is None:
+                    continue
+                t = totals.get((p.id, *m))
+                v = kpis.absence(workdays, span, leave_by.get(p.id, []), codes, t.days_present if t else 0,
+                                 m in tracked)
+                bucket = by_calendar[m[1]]
+                bucket[0] += v["expected"] + v["planned_leave"]
+                bucket[1] += v["absence_leave"] + v["planned_leave"] + v["unexcused"]
+                if t and m in recent:
+                    overtime[p.department_id] += t.overtime_hours
+    fte_hours = None
     if recent:
         fte_hours = hours_per_day * sum(workdays.between(*kpis.bounds(m)) for m in recent) / len(recent)
-        for d in in_scope:
+        for d in depts.values():
             d.overtime_fte = round(overtime.get(d.id, 0) / len(recent) / fte_hours, 1)
 
     # ----- Pay per head and bonuses from approved payroll (FR-ANL-14) -----
@@ -393,28 +434,79 @@ def forecast(db: Session, settings: Settings, user, department_id: int | None = 
                 by_month[m[1]][1] += b[2]
         d.bonus = {cm: bonus / paid for cm, (bonus, paid) in by_month.items() if paid}
     raises = fc.raise_factors(future, objectives.salary_increase_month, objectives.salary_increase_pct)
-    has_costs = company_base is not None
-
-    def cost(path_of, k: int) -> float:
-        cm = future[k][1]
-        return sum(fc.monthly_cost(path_of(d)[k], d.base_cost or 0, d.bonus.get(cm, 0.0), raises[k]) for d in in_scope)
 
     # ----- Recruitment lead time and open seats -----
     position_department = {p.id: p.department_id for p in organization.list_positions(db)}
     window = _utc(hist_start), _utc(hist_end + timedelta(days=1))
-    facts = [f for f in recruitment.application_facts(db, settings, *window)
-             if position_department.get(f.position_id) in scope_ids and f.hired_at]
     requisitions = recruitment.requisition_facts(db)
     decided = {r.requisition_id: r.decided_at for r in requisitions}
-    time_to_hire = kpis.mean((f.hired_at - f.applied_at).days for f in facts)
-    time_to_fill = kpis.mean((f.hired_at - decided[f.requisition_id]).days
-                             for f in facts if decided.get(f.requisition_id))
-    lead_days = time_to_fill or time_to_hire or DEFAULT_LEAD_DAYS
+    hired = [(position_department.get(f.position_id), (f.hired_at - f.applied_at).days,
+              (f.hired_at - decided[f.requisition_id]).days if decided.get(f.requisition_id) else None)
+             for f in recruitment.application_facts(db, settings, *window) if f.hired_at]
     open_seats = Counter()
     for r in requisitions:
         if r.status == "approved" and r.filled < r.seats:
             open_seats[position_department.get(r.position_id)] += r.seats - r.filled
     planned_seats = {row.department_id: row.planned for row in organization.headcount_report(db).departments}
+    return Measured(
+        today=today, plan=plan, objectives=objectives, horizon=h, history=history, earlier=earlier, future=future,
+        departments=departments, records=records, people_of=people_of, revenue=revenue,
+        company_timeline=company_timeline, depts=depts, company_rate=company_rate, availability=availability,
+        overtime=overtime, recent=recent, fte_hours=fte_hours, pay=pay, paid_months=paid_months,
+        cost_window=cost_window, company_base=company_base, raises=raises, hired=hired, open_seats=open_seats,
+        planned_seats=planned_seats)
+
+
+def forecast(db: Session, settings: Settings, user, department_id: int | None = None, plan_id: int | None = None,
+             horizon: int | None = None, trend: bool = False) -> Forecast:
+    """The forecast for the company or a department: with ``plan_id``, that plan; with ``trend``, no plan;
+    otherwise the approved plan, or the historical trend when no plan is approved."""
+    cfg = settings.analytics.planning
+    k_min = settings.analytics.min_group_size
+    hours_per_day = settings.working_time.standard_hours_per_day
+    plan = choose_plan(db, plan_id, trend)
+    if department_id is not None:
+        organization.get_department(db, department_id)  # 404 before the work
+    ms = measure(db, settings, plan, horizon)
+    today, h, history, earlier, future = ms.today, ms.horizon, ms.history, ms.earlier, ms.future
+    departments, people_of, revenue, depts = ms.departments, ms.people_of, ms.revenue, ms.depts
+    company_timeline, objectives, raises, pay = ms.company_timeline, ms.objectives, ms.raises, ms.pay
+    month_bounds = [kpis.bounds(m) for m in future]
+    hist_start, hist_end = kpis.bounds(history[0])[0], kpis.bounds(history[-1])[1]
+
+    if department_id is not None:
+        root = organization.get_department(db, department_id)
+        scope_ids = kpis.subtree(departments, root.id)
+        label = root.name + (" with sub-departments" if len(scope_ids) > 1 else "")
+    else:
+        scope_ids, label = {d.id for d in departments}, "Whole company"
+    company = department_id is None
+    in_scope = [d for d in depts.values() if d.id in scope_ids]
+    scope_people = [p for d in in_scope for p in people_of.get(d.id, [])]
+    scope_timeline = kpis.Timeline(scope_people)
+    current = sum(d.current for d in in_scope)
+    small = current < k_min
+
+    # ----- Capacity of the scope -----
+    by_calendar: dict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])
+    for d in in_scope:
+        for cm, (scheduled_days, lost) in ms.availability.get(d.id, {}).items():
+            by_calendar[cm][0] += scheduled_days
+            by_calendar[cm][1] += lost
+    scheduled = sum(b[0] for b in by_calendar.values())
+    overall = 1 - sum(b[1] for b in by_calendar.values()) / scheduled if scheduled else None
+    availability = {cm: 1 - b[1] / b[0] for cm, b in by_calendar.items() if b[0]}
+
+    paid_months, cost_window = ms.paid_months, ms.cost_window
+    per_head = ms.per_head
+    has_costs = ms.company_base is not None
+
+    def cost(path_of, k: int) -> float:
+        cm = future[k][1]
+        return sum(fc.monthly_cost(path_of(d)[k], d.base_cost or 0, d.bonus.get(cm, 0.0), raises[k]) for d in in_scope)
+
+    time_to_hire, lead_days = ms.lead_time(scope_ids)
+    open_seats, planned_seats = ms.open_seats, ms.planned_seats
 
     # ----- Aggregate for the scope -----
     def total(attribute: str) -> list[float]:

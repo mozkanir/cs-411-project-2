@@ -339,7 +339,7 @@ def rating_history(db: Session) -> list[RatingFact]:
     """Every final rating with the day it became known, newest first (Module 3: attrition prediction
     reads the rating a person had at any point in the past)."""
     return [RatingFact(employee_id=r.employee_id, rating=r.manager_rating,
-                       known_from=(r.completed_at.date() if r.completed_at else r.cycle.end_date))
+                       known_from=(r.completed_at.astimezone().date() if r.completed_at else r.cycle.end_date))
             for r in repo.completed_reviews(db) if r.manager_rating is not None]
 
 

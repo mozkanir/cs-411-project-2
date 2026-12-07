@@ -88,3 +88,13 @@ analytics:
     target_readiness: 85             # average role readiness the company aims for (%)
     stale_months: 12                 # assessments older than this are flagged as out of date
     max_matches: 25                  # people listed per role in the matching view
+  scenarios:                         # scenario analysis and decision support (3.2.5, NFR-MOD-07)
+    hiring_cost_months: 3            # recruiting, onboarding and ramp-up of a hire, in months of pay
+    severance_months: 3              # severance of a layoff, in months of pay
+    training_cost_per_person: 12000  # default cost of a training participant (TRY)
+    overtime_absorption: 0.5         # share of a capacity difference that shows up as overtime (fewer people: more overtime)
+    unfilled_revenue_share: 0.5      # share of revenue per employee lost for each person-month of unfilled work
+    max_changes: 20                  # changes in one scenario
+    sensitivity_attrition_pct: 25    # sensitivity check: attrition ± 25 %
+    sensitivity_growth_pts: 5        # … revenue growth ± 5 points
+    sensitivity_effect_pct: 50       # … behavioural effects of the attrition model ± 50 %

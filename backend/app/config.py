@@ -166,6 +166,20 @@ class SkillsConfig(BaseModel):
         return value
 
 
+class ScenariosConfig(BaseModel):
+    """Scenario analysis and decision support (feature 3.2.5, NFR-MOD-07)."""
+
+    hiring_cost_months: float = Field(default=3.0, ge=0, le=24)    # recruiting, onboarding and ramp-up of a hire, in months of pay
+    severance_months: float = Field(default=3.0, ge=0, le=36)      # severance of a layoff, in months of pay
+    training_cost_per_person: float = Field(default=12000, ge=0)   # default cost of a participant (TRY)
+    overtime_absorption: float = Field(default=0.5, ge=0, le=1)    # share of a capacity difference that shows up as overtime
+    unfilled_revenue_share: float = Field(default=0.5, ge=0, le=1)  # revenue per employee lost for each missing person-month
+    max_changes: int = Field(default=20, ge=1, le=100)             # changes per scenario
+    sensitivity_attrition_pct: float = Field(default=25, gt=0, le=100)  # attrition ± this share in the sensitivity check
+    sensitivity_growth_pts: float = Field(default=5, gt=0, le=50)       # revenue growth ± these points
+    sensitivity_effect_pct: float = Field(default=50, gt=0, le=100)     # behavioural effects (attrition model) ± this share
+
+
 class AnalyticsConfig(BaseModel):
     """Rules of Module 3 – People Analytics (NFR-MOD-03)."""
 
@@ -178,6 +192,7 @@ class AnalyticsConfig(BaseModel):
     planning: PlanningConfig = PlanningConfig()
     attrition: AttritionConfig = AttritionConfig()
     skills: SkillsConfig = SkillsConfig()
+    scenarios: ScenariosConfig = ScenariosConfig()
 
 
 class Settings(BaseModel):

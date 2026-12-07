@@ -778,7 +778,7 @@ def matches(db: Session, settings: Settings, user, position_id: int) -> RoleMatc
     suggested = {}
     for s in repo.suggestions(db, pool):
         if s.position_id == position.id:
-            suggested.setdefault(s.employee_id, s.created_at.date())
+            suggested.setdefault(s.employee_id, s.created_at.astimezone().date())  # local day, like date.today()
     directory = employees.directory(db, pool)
     names = {c: d.catalog[c].name for c in required}
     ranked = []
@@ -941,6 +941,112 @@ def suggest(db: Session, user, data: SuggestionIn) -> SuggestionOut:
     db.commit()
     positions = {position.id: organization.position_out(db, position)}
     return _suggestion_out(suggestion, employee.full_name, positions)
+
+
+# ====================================================================================
+# What-if questions of scenario analysis (3.2.5)
+# ====================================================================================
+
+@dataclass
+class CompetencyChange:
+    name: str
+    needed_before: int
+    needed_after: int
+    coverage_before: float | None
+    coverage_after: float | None
+    gap_people_before: int
+    gap_people_after: int
+    gap_levels_before: int
+    gap_levels_after: int
+
+
+@dataclass
+class WhatIfSkills:
+    """Company-wide skill figures today and after trainings and hires (aggregates only, NFR-PRV-10)."""
+
+    assessed: int
+    hidden: bool                          # fewer assessed people than the minimum group size
+    readiness_before: float | None
+    readiness_after: float | None
+    gap_people_before: int
+    gap_people_after: int
+    short_before: list[str]
+    short_after: list[str]
+    competencies: list[CompetencyChange]
+    trained: list[int]                    # participants of each training, in the given order
+
+
+def what_if(db: Session, settings: Settings, trainings: list[tuple[set[int] | None, int, int, int | None]],
+            hires: list[tuple[int, int]]) -> WhatIfSkills:
+    """Skill coverage if the trainings were held and the hires were made.
+
+    ``trainings`` are (departments or None for the company, competency, level, most participants or None):
+    the people whose role requires the competency above their level take part, the largest gaps first, and
+    reach the level, never more than their role requires (the rule of ``matching.closes``). ``hires`` are
+    (position, people): new people are assumed to meet the levels the position requires."""
+    cfg = settings.analytics.skills
+    d = _gather(db)
+    people = [e for e in d.staying(d.record_of) if d.levels.get(e)]
+    before = {e: d.pair(e) for e in people}
+    after = {e: (required, dict(levels)) for e, (required, levels) in before.items()}
+    trained, touched = [], set()
+    for departments, competency_id, level, most in trainings:
+        candidates = [e for e in people if (departments is None or d.record_of[e].department_id in departments)
+                      and after[e][1].get(competency_id, 0) < min(level, after[e][0].get(competency_id, 0))]
+        candidates.sort(key=lambda e: (after[e][1].get(competency_id, 0) - after[e][0][competency_id], e))
+        chosen = candidates[:most] if most else candidates
+        for e in chosen:
+            after[e][1][competency_id] = min(level, after[e][0][competency_id])
+        trained.append(len(chosen))
+        touched.add(competency_id)
+    extra = []
+    for position_id, count in hires:
+        required = d.required.get(position_id, {})
+        if required:
+            extra += [(required, dict(required)) for _ in range(count)]
+            touched |= set(required)
+    pairs_before, pairs_after = list(before.values()), list(after.values()) + extra
+    stats_b = mt.competency_stats(pairs_before, cfg.expert_level)
+    stats_a = mt.competency_stats(pairs_after, cfg.expert_level)
+    avg_b, _f, gaps_b, _l = mt.readiness_summary([mt.fit(*p) for p in pairs_before])
+    avg_a, _f, gaps_a, _l = mt.readiness_summary([mt.fit(*p) for p in pairs_after])
+
+    def short(stats) -> list[str]:
+        return sorted(d.catalog[c].name for c, s in stats.items() if mt.is_short(s, cfg.shortage_coverage))
+
+    shown = [c for c in stats_b if c in touched or mt.is_short(stats_b[c], cfg.shortage_coverage)]
+    shown += [c for c in touched if c not in stats_b and c in stats_a]
+    changes = []
+    for c in sorted(set(shown), key=lambda x: d.catalog[x].name):
+        b, a = stats_b.get(c, mt.CompetencyStats()), stats_a.get(c, mt.CompetencyStats())
+        if not (b.needed or a.needed):
+            continue
+        changes.append(CompetencyChange(name=d.catalog[c].name, needed_before=b.needed, needed_after=a.needed,
+                                        coverage_before=b.coverage(), coverage_after=a.coverage(),
+                                        gap_people_before=b.gap_people, gap_people_after=a.gap_people,
+                                        gap_levels_before=b.gap_levels, gap_levels_after=a.gap_levels))
+    changes.sort(key=lambda x: (-(x.gap_levels_before - x.gap_levels_after), -x.gap_people_before, x.name))
+    return WhatIfSkills(assessed=len(people), hidden=len(people) < settings.analytics.min_group_size,
+                        readiness_before=avg_b, readiness_after=avg_a, gap_people_before=gaps_b,
+                        gap_people_after=gaps_a, short_before=short(stats_b), short_after=short(stats_a),
+                        competencies=changes, trained=trained)
+
+
+def scarce_experts(db: Session, settings: Settings) -> dict[int, list[tuple[str, int, int]]]:
+    """{department: [(competency, its experts there, its experts in the company)]} for the needed
+    competencies with few experts (thin or scarce bench): a reduction there can take know-how away."""
+    cfg = settings.analytics.skills
+    d = _gather(db)
+    people = [e for e in d.staying(d.record_of) if d.levels.get(e)]
+    stats = mt.competency_stats((d.pair(e) for e in people), cfg.expert_level)
+    scarce = {c for c, s in stats.items() if mt.scarce(s, cfg.min_experts) and s.experts}
+    out: dict[int, Counter] = defaultdict(Counter)
+    for e in people:
+        for c, level in d.levels[e].items():
+            if c in scarce and level >= cfg.expert_level:
+                out[d.record_of[e].department_id][c] += 1
+    return {dep: sorted(((d.catalog[c].name, n, stats[c].experts) for c, n in counts.items()), key=lambda x: x[0])
+            for dep, counts in out.items()}
 
 
 # ====================================================================================
