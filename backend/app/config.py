@@ -110,6 +110,42 @@ class AnalyticsTargets(BaseModel):
     overtime_hours_per_employee: float = Field(default=8, gt=0)  # per month
 
 
+class PlanningConfig(BaseModel):
+    """Workforce planning and forecasting (feature 3.2.2, NFR-MOD-04)."""
+
+    history_months: int = Field(default=12, ge=6, le=24)      # attrition, hiring pace, availability, bonuses
+    horizon_months: int = Field(default=12, ge=6, le=24)      # default forecast horizon
+    interval_z: float = Field(default=1.28, gt=0, le=3)       # headcount range: 1.28 = 80 % interval
+    shrinkage_person_months: int = Field(default=60, ge=0)    # small departments lean on the company attrition rate
+    hiring_pace_factor: float = Field(default=1.5, ge=1)      # warn when the needed pace exceeds the past pace this much
+    cost_months: int = Field(default=3, ge=1, le=12)          # approved payroll months behind the cost per head
+
+
+class AttritionConfig(BaseModel):
+    """Employee retention and attrition prediction (feature 3.2.3, NFR-MOD-05)."""
+
+    training_months: int = Field(default=12, ge=6, le=36)     # person-months the model learns from
+    horizon_months: int = Field(default=12, ge=3, le=24)      # risk = probability of leaving within this period
+    lookback_months: int = Field(default=3, ge=1, le=12)      # overtime and absence before a month
+    # Exits the company decided (or that were planned); the model predicts the others, which retention can prevent.
+    involuntary_reasons: list[str] = Field(default_factory=lambda: ["Dismissal", "End of contract", "Retirement"])
+    high_risk: float = Field(default=0.35, gt=0, lt=1)        # probability within the horizon
+    medium_risk: float = Field(default=0.18, gt=0, lt=1)
+    regularization: float = Field(default=10.0, ge=0)         # L2 penalty on the standardized coefficients
+    folds: int = Field(default=5, ge=2, le=10)                # cross-validation, grouped by person
+    holdout_months: int = Field(default=3, ge=1, le=6)        # backtest: the last months are predicted unseen
+    min_exits: int = Field(default=8, ge=3)                   # voluntary exits needed to train
+    retrain_days: int = Field(default=35, ge=1)               # an older model is flagged as stale
+    high_performer_rating: int = Field(default=4, ge=1, le=5)
+
+    @field_validator("medium_risk")
+    @classmethod
+    def _bands(cls, value, info):
+        if value >= info.data.get("high_risk", 1):
+            raise ValueError("medium_risk must be below high_risk")
+        return value
+
+
 class AnalyticsConfig(BaseModel):
     """Rules of Module 3 – People Analytics (NFR-MOD-03)."""
 
@@ -119,6 +155,8 @@ class AnalyticsConfig(BaseModel):
     # Leave types (codes) that count as absence; other approved leave is planned time off.
     absence_leave_codes: list[str] = Field(default_factory=lambda: ["SICK"])
     targets: AnalyticsTargets = AnalyticsTargets()
+    planning: PlanningConfig = PlanningConfig()
+    attrition: AttritionConfig = AttritionConfig()
 
 
 class Settings(BaseModel):

@@ -142,6 +142,18 @@ class PersonNode(BaseModel):
     reports: list["PersonNode"] = []
 
 
+class PersonRef(BaseModel):
+    """Who a person is, without contact or sensitive data (Module 3 lists)."""
+
+    id: int
+    full_name: str
+    employee_no: str | None
+    position_title: str
+    department_name: str
+    user_id: int
+    manager_id: int | None
+
+
 class WorkforceRecord(BaseModel):
     """The employment facts of one person, without contact or sensitive data (Module 3 analytics)."""
 

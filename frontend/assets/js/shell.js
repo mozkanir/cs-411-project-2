@@ -33,6 +33,8 @@ const ICONS = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   chart: '<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
   org: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
 };
 
@@ -100,6 +102,8 @@ const NAV = [
     roles: ['hr', 'executive', 'manager'],
     items: [
       { key: 'analytics', label: 'HR dashboard', href: '/analytics.html', icon: 'chart' },
+      { key: 'planning', label: 'Workforce planning', href: '/planning.html', icon: 'trend', roles: ['hr', 'executive'] },
+      { key: 'retention', label: 'Attrition risk', href: '/retention.html', icon: 'pulse' },
     ],
   },
   {

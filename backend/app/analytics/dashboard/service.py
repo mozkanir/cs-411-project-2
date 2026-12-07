@@ -78,18 +78,6 @@ class _Scope:
     company: bool
 
 
-def _subtree(departments, root_id: int) -> set[int]:
-    children = defaultdict(list)
-    for d in departments:
-        children[d.parent_id].append(d.id)
-    found, stack = set(), [root_id]
-    while stack:
-        current = stack.pop()
-        found.add(current)
-        stack.extend(children[current])
-    return found
-
-
 def _reports(records, manager_id: int) -> list:
     """Direct and indirect reports of a manager, along the current reporting lines."""
     by_manager = defaultdict(list)
@@ -110,7 +98,7 @@ def _resolve_scope(db: Session, user, department_id: int | None, records, depart
     if user.has_any_role(*SEE_ALL):
         if department is None:
             return _Scope("Whole company", None, False, records, {d.id for d in departments}, True, True)
-        ids = _subtree(departments, department.id)
+        ids = kpis.subtree(departments, department.id)
         label = department.name + (" with sub-departments" if len(ids) > 1 else "")
         return _Scope(label, department.id, False, [r for r in records if r.department_id in ids], ids, True, False)
 
@@ -122,7 +110,7 @@ def _resolve_scope(db: Session, user, department_id: int | None, records, depart
         raise PermissionDenied("Nobody reports to you yet, so there is no organization to analyse")
     label = "Your organization"
     if department is not None:
-        ids = _subtree(departments, department.id)
+        ids = kpis.subtree(departments, department.id)
         people = [r for r in people if r.department_id in ids]
         label += f" in {department.name}"
     ids = {r.department_id for r in people if r.status == ACTIVE} or {r.department_id for r in people}

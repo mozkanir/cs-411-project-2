@@ -56,6 +56,7 @@ from app.talent.performance.schemas import (
     KeyResultOut,
     NoteCreate,
     NoteOut,
+    RatingFact,
     ReviewOut,
 )
 
@@ -332,6 +333,14 @@ def latest_ratings(db: Session) -> dict[int, int]:
     for review in repo.completed_reviews(db):
         ratings.setdefault(review.employee_id, review.manager_rating)
     return ratings
+
+
+def rating_history(db: Session) -> list[RatingFact]:
+    """Every final rating with the day it became known, newest first (Module 3: attrition prediction
+    reads the rating a person had at any point in the past)."""
+    return [RatingFact(employee_id=r.employee_id, rating=r.manager_rating,
+                       known_from=(r.completed_at.date() if r.completed_at else r.cycle.end_date))
+            for r in repo.completed_reviews(db) if r.manager_rating is not None]
 
 
 # ---------- 360-degree feedback (FR-TAL-11, NFR-PRV-06) ----------

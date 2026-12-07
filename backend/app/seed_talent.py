@@ -15,6 +15,7 @@ What it creates:
 """
 
 import json
+import random
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -132,8 +133,12 @@ def _required(position: Position, department_code: str) -> dict[str, int]:
     return levels
 
 
-def populate(db: Session, rng, settings: Settings | None, password_hash: str, demo: dict[str, str]) -> dict:
-    """``demo`` maps demo roles to emails (from ``seed.DEMO_ACCOUNTS``)."""
+def populate(db: Session, rng, settings: Settings | None, password_hash: str, demo: dict[str, str],
+             propensity: dict[int, float] | None = None, stars: set[int] | None = None) -> dict:
+    """``demo`` maps demo roles to emails (from ``seed.DEMO_ACCOUNTS``). ``propensity`` (employee → 0…1,
+    see ``seed.py``) lowers some ratings of people likely to leave; ``stars`` get the top rating and
+    a high potential (the retention story of Module 3)."""
+    propensity, stars = propensity or {}, stars or set()
     utc = timezone.utc
     now = datetime.now(utc)
     today = date.today()
@@ -371,8 +376,14 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
         open_span = (date(today.year, 1, 1), date(today.year, 6, 30), f"{today.year} H1")
     closed = ReviewCycle(name=closed_span[2], start_date=closed_span[0], end_date=closed_span[1],
                          status=CycleStatus.CLOSED)
+    # The half-year before the closed cycle, so ratings have a history (Module 3 reads the rating a
+    # person had at any time).
+    earlier_end = closed_span[0] - timedelta(days=1)
+    earlier_start = date(earlier_end.year, 1 if earlier_end.month == 6 else 7, 1)
+    earlier = ReviewCycle(name=f"{earlier_end.year} {'H1' if earlier_end.month == 6 else 'H2'}",
+                          start_date=earlier_start, end_date=earlier_end, status=CycleStatus.CLOSED)
     current = ReviewCycle(name=open_span[2], start_date=open_span[0], end_date=open_span[1], status=CycleStatus.OPEN)
-    db.add_all([closed, current])
+    db.add_all([earlier, closed, current])
     db.flush()
     all_employees = list(db.scalars(select(Employee)))
     everyone = {e.id: e for e in all_employees}
@@ -381,12 +392,29 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
         manager = everyone.get(employee.manager_id)
         return users[manager.user_id].full_name if manager else None
 
+    rating_rng = random.Random(len(all_employees))  # own stream: the other talent data stays the same
+    for e in all_employees:  # final ratings of the earlier cycle
+        worked = e.hire_date <= earlier_end and (e.termination_date is None or e.termination_date >= earlier_end)
+        if not worked or e.manager_id is None:
+            continue
+        rating = 5 if e.id in stars else rating_rng.choices([1, 2, 3, 4, 5], weights=[3, 12, 50, 28, 7])[0]
+        if e.id not in stars and rating_rng.random() < 0.8 * (propensity.get(e.id, 0) - 0.45):
+            rating = max(1, rating - 1)
+        done_at = datetime.combine(earlier_end + timedelta(days=rating_rng.randint(5, 25)), datetime.min.time(), utc)
+        db.add(Review(cycle_id=earlier.id, employee_id=e.id, status=ReviewStatus.COMPLETED, self_rating=rating,
+                      self_submitted_at=done_at, manager_rating=rating, manager_name=manager_name(e),
+                      completed_at=done_at, self_comment="Solid half-year.", manager_comment="Consistent work."))
+
     rated = 0
     for e in all_employees:  # final ratings of the closed cycle
         worked = e.hire_date <= closed_span[1] and (e.termination_date is None or e.termination_date >= closed_span[1])
         if not worked or e.manager_id is None:
             continue
         rating = rng.choices([1, 2, 3, 4, 5], weights=[3, 12, 50, 28, 7])[0]
+        if e.id in stars:
+            rating = 5
+        elif rating_rng.random() < 0.8 * (propensity.get(e.id, 0) - 0.45):
+            rating = max(1, rating - 1)
         done_at = datetime.combine(closed_span[1] + timedelta(days=rng.randint(5, 25)), datetime.min.time(), utc)
         db.add(Review(cycle_id=closed.id, employee_id=e.id, status=ReviewStatus.COMPLETED,
                       self_rating=max(1, min(5, rating + rng.choice([-1, 0, 0, 1]))), self_submitted_at=done_at,
@@ -547,11 +575,13 @@ def populate(db: Session, rng, settings: Settings | None, password_hash: str, de
     potentials: dict[int, str] = {}
     for e in employees:
         manager = everyone.get(e.manager_id)
-        if manager is None or e.id not in last_ratings or rng.random() < 0.15:
+        if manager is None or e.id not in last_ratings or (rng.random() < 0.15 and e.id not in stars):
             continue
         rating = last_ratings[e.id]
         weights = [40, 50, 10] if rating <= 2 else [20, 60, 20] if rating == 3 else [8, 47, 45]
         potentials[e.id] = rng.choices(["low", "medium", "high"], weights=weights)[0]
+        if e.id in stars:
+            potentials[e.id] = "high"
         db.add(PotentialRating(employee_id=e.id, potential=potentials[e.id], rated_by_id=manager.user_id,
                                rated_by_name=users[manager.user_id].full_name, created_at=ago(rng.randint(20, 60))))
 

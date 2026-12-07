@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Attrition risk · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .filters select.input { width: auto; min-width: 220px; }
+    .scope-note { font-size: 12.5px; color: var(--ink-3); }
+    .scope-note b { color: var(--ink-2); font-weight: 600; }
+    .model-card { margin-bottom: 14px; padding: 18px 22px; display: flex; flex-direction: row; gap: 12px 20px; align-items: center; }
+    @media (max-width: 760px) { .model-card { flex-wrap: wrap; } }
+    .model-card .grow { flex: 1; min-width: 260px; }
+    .model-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .model-card p { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+    .model-card .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .alerts { margin-bottom: 14px; padding: 18px 22px; }
+    .alert-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .alert-row:first-of-type { border-top: 0; }
+    .alert-row .grow { flex: 1; }
+    .section-tabs { margin: 6px 0 14px; overflow-x: auto; max-width: 100%; }
+    .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+    .chart-title h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .chart-title span { font-size: 12px; color: var(--ink-3); }
+    .definition { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
+    .privacy { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; color: var(--ink-2); background: var(--blue-soft); border-radius: var(--r-md); padding: 10px 14px; margin: 0 18px 0; }
+    .risk { display: flex; align-items: center; gap: 8px; min-width: 130px; }
+    .risk .track { flex: 1; height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; min-width: 60px; }
+    .risk .track i { display: block; height: 100%; border-radius: 99px; }
+    .risk b { font-variant-numeric: tabular-nums; min-width: 42px; text-align: right; }
+    .lvl-high { background: var(--red); } .lvl-medium { background: var(--orange); } .lvl-low { background: var(--green); }
+    .change { font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .change.up { color: #c4343a; } .change.down { color: #0f7a4f; } .change.flat { color: var(--ink-3); }
+    .factor-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 340px; }
+    .factor-chips .chip { font-size: 11.5px; }
+    .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+    .tag.star { background: #fff5d6; color: #8a6200; }
+    .tag.crit { background: var(--red-soft); color: #c4343a; }
+    .people-table tr.clickable, .dept-table tr.clickable { cursor: pointer; }
+    .dept-table td.indent-1 { padding-left: 34px; } .dept-table td.indent-2 { padding-left: 50px; }
+    .flag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #b8501f; }
+    .hidden-cell { color: var(--ink-3); font-size: 12px; }
+    .method dt { font-weight: 700; font-size: 13.5px; margin-top: 12px; }
+    .method dd { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+    .driver { display: grid; grid-template-columns: minmax(150px, 34%) 1fr 70px; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+    .driver:first-of-type { border-top: 0; }
+    .driver small { display: block; color: var(--ink-3); font-size: 12px; }
+    .driver .track { height: 12px; position: relative; }
+    .driver .track i { position: absolute; top: 0; height: 100%; border-radius: 4px; }
+    .driver b { text-align: right; font-variant-numeric: tabular-nums; }
+    /* A diverging bar: contributions that raise the risk go right (orange), those that lower it go left (blue). */
+    .contrib { display: grid; grid-template-columns: minmax(140px, 36%) 1fr; gap: 10px; align-items: center; padding: 7px 0; font-size: 13px; border-top: 1px solid var(--line); }
+    .contrib:first-of-type { border-top: 0; }
+    .contrib small { display: block; color: var(--ink-3); font-size: 12px; }
+    .contrib .axis { position: relative; height: 12px; }
+    .contrib .axis::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--axis, #d9dbe2); }
+    .contrib .axis i { position: absolute; top: 0; height: 100%; }
+    .contrib .axis i.up { left: 50%; background: var(--orange); border-radius: 0 4px 4px 0; }
+    .contrib .axis i.down { right: 50%; background: var(--blue); border-radius: 4px 0 0 4px; }
+    .person-head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+    .person-head .big { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+    .person-head .grow { flex: 1; }
+    .suggestion { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: var(--r-md); background: var(--bg); margin-bottom: 6px; font-size: 13px; }
+    .suggestion .grow { flex: 1; }
+    .suggestion small { display: block; color: var(--ink-3); }
+    .action-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
+    .action-row:first-of-type { border-top: 0; }
+    .action-row .grow { flex: 1; min-width: 200px; }
+    .action-row small { display: block; color: var(--ink-3); font-size: 12px; }
+    .history { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-3); }
+    .history b { color: var(--ink); }
+  </style>
+</head>
+<body data-page="retention" data-roles="hr,executive,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="retentionPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">People analytics</div><h1>Attrition risk</h1></div>
+      <div class="actions">
+        <button class="btn light" x-show="d?.scope.can_train" :disabled="training" @click="retrain()"
+                x-text="training ? 'Training…' : 'Retrain model'"></button>
+        <a class="btn" x-show="canExport" :href="csvUrl" download>Export CSV</a>
+      </div>
+    </div>
+
+    <!-- Filters: one row above everything they scope -->
+    <div class="filters">
+      <select class="input" x-model="departmentId" @change="load()" aria-label="Department">
+        <option value="" x-text="isManagerOnly ? 'Your organization' : 'Whole company'"></option>
+        <template x-for="dep in departments" :key="dep.id">
+          <option :value="dep.id" :selected="String(dep.id) === departmentId" x-text="' '.repeat(dep.depth) + dep.name"></option>
+        </template>
+      </select>
+      <span class="scope-note" x-show="d">
+        <b x-text="d?.scope.label"></b> · <span x-text="`${d?.scope.employees} people with a risk score`"></span>
+        <template x-if="d?.model"><span x-text="` · risk of a voluntary exit within ${d.model.horizon_months} months, as of ${fmt.date(d.model.as_of)}`"></span></template>
+      </span>
+    </div>
+
+    <div class="card empty" x-show="error" x-text="error"></div>
+
+    <template x-if="d">
+      <div :class="loading && 'refetching'">
+        <!-- The model behind the risks -->
+        <article class="card model-card rise" x-show="d.model">
+          <div class="grow">
+            <h3 x-text="d.model ? `Attrition model of ${fmt.date(d.model.as_of)}` : ''"></h3>
+            <p x-text="modelLine()"></p>
+            <div class="chips">
+              <span class="chip blue" x-text="`AUC ${d.model?.auc ?? '—'} · department rates ${d.model?.baseline_auc ?? '—'}`"></span>
+              <span class="chip" x-show="d.model?.holdout" x-text="holdoutLine()"></span>
+              <span class="chip orange" x-show="d.model?.stale" x-text="`${d.model?.age_days} days old: retrain`"></span>
+              <span class="chip green" x-show="d.since" x-text="sinceLine()"></span>
+            </div>
+          </div>
+          <div class="actions"><button class="btn sm light" @click="show('model')">How it works</button></div>
+        </article>
+
+        <!-- KPI row -->
+        <section class="kpi-row" x-show="d.kpis.length">
+          <template x-for="k in d.kpis" :key="k.key">
+            <article class="card kpi rise">
+              <div class="kpi-head"><span x-text="k.label"></span>
+                <span class="status-chip" x-show="k.status && !k.suppressed" :class="k.status"
+                      x-text="{ ok: 'On target', warning: '▲ Above target', critical: '▲▲ Far above' }[k.status]"></span></div>
+              <template x-if="!k.suppressed && k.value !== null">
+                <div>
+                  <div class="kpi-value"><span x-text="kpiValue(k)"></span><small x-text="k.unit === '%' ? '%' : ''"></small></div>
+                  <div class="kpi-delta" :class="delta(k).cls" x-text="delta(k).text"></div>
+                  <div class="kpi-note" x-text="k.note || ''"></div>
+                </div>
+              </template>
+              <div class="kpi-hidden" x-show="k.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+              <div class="kpi-hidden" x-show="!k.suppressed && k.value === null">No data</div>
+            </article>
+          </template>
+        </section>
+
+        <!-- Needs attention -->
+        <article class="card alerts rise" x-show="d.alerts.length">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 x-text="`Needs attention (${d.alerts.length})`"></h3>
+            <button class="link-btn" x-show="d.alerts.length > 5" @click="allAlerts = !allAlerts" x-text="allAlerts ? 'Show fewer' : 'Show all'"></button>
+          </div>
+          <template x-for="(a, i) in (allAlerts ? d.alerts : d.alerts.slice(0, 5))" :key="i">
+            <div class="alert-row">
+              <span class="status-chip" :class="a.level" x-text="{ critical: '▲▲ Act now', warning: '▲ Watch', info: 'ⓘ Note' }[a.level]"></span>
+              <span class="grow" x-text="a.message"></span>
+              <button class="link-btn" x-show="a.department_id" @click="drill(a.department_id)">Open department</button>
+              <button class="link-btn" x-show="!a.department_id && d.scope.can_see_people && ['High performers', 'Succession', 'Retention'].includes(a.indicator)"
+                      @click="level = 'high'; show('people')">Show people</button>
+            </div>
+          </template>
+        </article>
+
+        <div class="seg-tabs section-tabs" id="tabs" x-show="d.model">
+          <template x-for="t in tabs()" :key="t.key">
+            <button type="button" :class="tab === t.key && 'on'" @click="tab = t.key" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- ===== People at risk (FR-ANL-18): HR and direct managers only ===== -->
+        <section class="card flush" x-show="tab === 'people' && d.scope.can_see_people && d.model">
+          <div class="toolbar">
+            <div class="input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input class="input with-icon" placeholder="Search by name or employee no." x-model="q" @input.debounce.300ms="page = 1; loadPeople()">
+            </div>
+            <div class="seg-tabs" role="group" aria-label="Risk level">
+              <template x-for="l in [['', 'All'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]" :key="l[0]">
+                <button type="button" :class="level === l[0] && 'on'" @click="level = l[0]; page = 1; loadPeople()" x-text="l[1]"></button>
+              </template>
+            </div>
+            <span class="scope-note" x-show="people" x-text="people && (d.scope.manager_scope ? 'Your direct reports' : people.scope_label) + (people?.leaving ? ` · ${people.leaving} already resigned (not scored)` : '')"></span>
+          </div>
+          <p class="privacy" style="margin-top:14px">ⓘ <span>Visible only to HR and the direct manager, never to the employee. A risk is a reason to talk, not a decision: every view is logged.</span></p>
+          <div class="table-wrap">
+            <table class="table people-table">
+              <thead><tr><th>Person</th><th>Risk</th><th>Change</th><th>Main reasons</th><th>Retention action</th></tr></thead>
+              <tbody>
+                <template x-for="p in people?.items || []" :key="p.employee_id">
+                  <tr class="clickable" @click="openPerson(p.employee_id)" title="Open the reasons and plan an action">
+                    <td><div class="person">
+                      <span class="avatar sm" :style="{ background: fmt.tint(p.full_name) }" x-text="fmt.initials(p.full_name)"></span>
+                      <div><b x-text="p.full_name"></b><small x-text="`${p.position_title} · ${p.department_name} · ${p.tenure_years} years`"></small>
+                        <div class="tags">
+                          <span class="tag star" x-show="p.high_performer">★ High performer</span>
+                          <span class="tag crit" x-show="p.critical_role" x-text="p.critical_role"></span>
+                        </div></div></div></td>
+                    <td><div class="risk"><span class="track"><i :class="`lvl-${p.level}`" :style="`width:${Math.min(100, p.probability)}%`"></i></span>
+                      <b x-text="`${Math.round(p.probability)} %`"></b></div>
+                      <span class="status-chip" :class="levelChip(p.level)" x-text="p.level"></span></td>
+                    <td><span class="change" :class="change(p).cls" x-text="change(p).text"></span></td>
+                    <td><div class="factor-chips"><template x-for="f in p.factors" :key="f.key">
+                      <span class="chip" :title="f.text" x-text="f.label"></span></template>
+                      <span class="muted" x-show="!p.factors.length" style="font-size:12px">no strong reason</span></div></td>
+                    <td><template x-if="p.open_action"><div><b x-text="p.open_action.action_label" style="font-weight:600"></b>
+                      <small :class="p.open_action.overdue && 'flag'" style="display:block" x-text="`${p.open_action.overdue ? '▲ overdue, ' : ''}due ${fmt.date(p.open_action.due_date)}`"></small></div></template>
+                      <span class="muted" x-show="!p.open_action && p.level !== 'low'" style="font-size:12.5px">none yet</span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="people && !people.items.length">Nobody matches.</div>
+          </div>
+          <div class="pager" x-show="people && people.total > size">
+            <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, people?.total)} of ${people?.total}`"></span>
+            <div class="actions">
+              <button class="btn light sm" :disabled="page === 1" @click="page--; loadPeople()">Previous</button>
+              <button class="btn light sm" :disabled="page * size >= (people?.total || 0)" @click="page++; loadPeople()">Next</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== Departments (FR-ANL-17) ===== -->
+        <section class="bento" x-show="tab === 'departments'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Predicted against past attrition</h3><span x-text="`voluntary exits a year, % of people · target ${targetRate()} %`"></span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: shownDepartments().map((r) => r.name.split(' ')[0]), categories: true, unit: '%', digits: 1, target: targetRate(),
+              series: [{ name: 'Predicted, next 12 months', values: shownDepartments().map((r) => r.predicted_rate) }, { name: 'Last 12 months', values: shownDepartments().map((r) => r.past_rate) }] })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Risk distribution</h3><span>people by risk</span></div>
+            <div class="chart" x-show="d.distribution.length" x-effect="charts.columns($el, { labels: d.distribution.map((b) => b.label), categories: true,
+              series: [{ name: 'People', values: d.distribution.map((b) => b.count) }], height: 210 })"></div>
+            <div class="kpi-hidden" x-show="!d.distribution.length" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+          </article>
+          <section class="card flush span-12">
+            <div class="table-wrap">
+              <table class="table dept-table">
+                <thead><tr><th>Department</th><th class="right">People</th><th class="right">Expected exits</th><th class="right">Predicted</th>
+                  <th class="right">Last 12 months</th><th class="right">High</th><th class="right">Medium</th><th>Main factor</th><th class="right">Open actions</th></tr></thead>
+                <tbody>
+                  <template x-for="r in d.departments" :key="r.department_id">
+                    <tr class="clickable" @click="drill(r.department_id)" title="Show this department">
+                      <td :class="`indent-${Math.min(r.depth, 2)}`"><b x-text="r.name"></b>
+                        <div class="hidden-cell" x-show="r.suppressed" x-text="`fewer than ${d.scope.min_group_size} people: risk hidden`"></div></td>
+                      <td class="right num" x-text="r.people"></td>
+                      <td class="right num" x-text="r.expected_exits ?? '—'"></td>
+                      <td class="right num" style="white-space:nowrap"><span :class="r.flags.length && 'flag'" x-text="r.predicted_rate === null ? '—' : `${r.flags.length ? '▲ ' : ''}${r.predicted_rate} %`"></span></td>
+                      <td class="right num" x-text="num.format(r.past_rate, '%')"></td>
+                      <td class="right num" x-text="r.high ?? '—'"></td>
+                      <td class="right num" x-text="r.medium ?? '—'"></td>
+                      <td x-text="r.main_factor || '—'"></td>
+                      <td class="right num" x-text="r.open_actions ?? '—'"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <p class="definition" style="padding:0 18px 16px">Expected exits: the sum of everyone's probability of leaving voluntarily in the next 12 months. Predicted: expected exits ÷ people. Last 12 months: voluntary exits ÷ average headcount (dismissals and ended contracts are not counted). ▲ above the turnover target or well above last year.</p>
+          </section>
+        </section>
+
+        <!-- ===== Drivers: what the model learned (FR-ANL-16) ===== -->
+        <section class="bento" x-show="tab === 'drivers'">
+          <article class="card span-7">
+            <div class="chart-title"><h3>What drives attrition here</h3><span>change of the odds of leaving · learned from your history</span></div>
+            <template x-for="f in [...d.drivers].sort((a, b) => Math.abs(Math.log(b.odds_ratio)) - Math.abs(Math.log(a.odds_ratio)))" :key="f.key">
+              <div class="driver">
+                <div><b x-text="f.label"></b><small x-text="`×${f.odds_ratio} for ${f.step_label}`"></small></div>
+                <span class="track"><i :style="oddsBar(f)"></i></span>
+                <b x-text="`×${f.odds_ratio}`"></b>
+              </div>
+            </template>
+            <p class="definition">An odds ratio above 1 means the factor raises the risk of leaving: ×2 doubles the odds. Factors are measured before each month the model learned from; age, gender and department are never used.</p>
+          </article>
+          <article class="card span-5">
+            <div class="chart-title"><h3>Main reason in this scope</h3><span>people at medium or high risk</span></div>
+            <div class="hbars" x-show="d.drivers.some((f) => f.people)">
+              <template x-for="f in d.drivers.filter((x) => x.people).sort((a, b) => b.people - a.people)" :key="f.key">
+                <div class="hbar"><span x-text="f.label"></span><span class="track"><i :style="peopleBar(f)"></i></span><b x-text="f.people"></b></div>
+              </template>
+            </div>
+            <div class="kpi-hidden" x-show="!d.drivers.some((f) => f.people)" x-text="d.drivers.some((f) => f.people === null) ? `Hidden: fewer than ${d.scope.min_group_size} people` : 'Nobody at medium or high risk'"></div>
+            <p class="definition">The factor that raises a person's risk the most. Each points to a retention action: overtime → workload, pay → compensation review, no progress → career plan, colleagues leaving → stay interviews.</p>
+          </article>
+        </section>
+
+        <!-- ===== Retention actions (FR-ANL-19) ===== -->
+        <section class="card flush" x-show="tab === 'actions' && d.scope.can_see_people">
+          <div class="toolbar">
+            <div class="seg-tabs" role="group" aria-label="Status">
+              <template x-for="s in [['planned', 'Planned'], ['done', 'Done'], ['cancelled', 'Cancelled'], ['', 'All']]" :key="s[0]">
+                <button type="button" :class="actionStatus === s[0] && 'on'" @click="actionStatus = s[0]; loadActions()" x-text="s[1]"></button>
+              </template>
+            </div>
+            <span class="scope-note" x-show="d.actions" x-text="d.actions && `${d.actions.planned} planned · ${d.actions.overdue} overdue · ${d.actions.done} done`"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Person</th><th>Action</th><th>Due</th><th class="right">Risk when planned</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="a in actions" :key="a.id">
+                  <tr>
+                    <td><b x-text="a.employee_name" style="font-weight:600"></b><small style="display:block; color:var(--ink-3)" x-text="a.department_name"></small></td>
+                    <td><span x-text="a.action_label"></span><small style="display:block; color:var(--ink-3)" x-text="a.outcome || a.note || ''"></small></td>
+                    <td><span :class="a.overdue && 'flag'" x-text="(a.overdue ? '▲ ' : '') + fmt.date(a.due_date)"></span></td>
+                    <td class="right num" x-text="a.risk === null ? '—' : `${Math.round(a.risk)} %`"></td>
+                    <td><span class="chip" :class="{ planned: 'orange', done: 'green', cancelled: '' }[a.status]" x-text="a.status"></span>
+                      <small style="display:block; color:var(--ink-3)" x-text="`by ${a.created_by_name}`"></small></td>
+                    <td class="right" style="white-space:nowrap">
+                      <button class="btn sm light" @click="openPerson(a.employee_id)">Open</button>
+                      <button class="btn sm" x-show="a.status === 'planned'" @click="openComplete(a)">Complete</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="empty" x-show="!actions.length">No actions here yet. Open a person at risk to plan one.</div>
+          </div>
+        </section>
+
+        <!-- ===== Model: method and quality (FR-ANL-15, FR-ANL-16) ===== -->
+        <section class="bento" x-show="tab === 'model' && d.model">
+          <article class="card span-7">
+            <div class="chart-title"><h3>How the risk is calculated</h3></div>
+            <dl class="method">
+              <dt>1 · Extract and anonymize</dt>
+              <dd>Employment, attendance, approved leave, approved payroll, raises and job changes, and performance ratings are read through the services of Core HR and Talent. Names, birth dates, gender and reasons as text are dropped before anything is learned; people become pseudonyms.</dd>
+              <dt>2 · Person-months</dt>
+              <dd x-text="`Every person in every month of ${d.model.training_period} is one example (${d.model.rows.toLocaleString('en-GB')} in all), described by what was known on the first day of the month: tenure, overtime and absence of the 3 months before, pay against people in the same position, time since the last raise or job change, the latest rating and colleagues who left. ${d.model.exits} examples are voluntary exits; dismissals and ended contracts are left out.`"></dd>
+              <dt>3 · Train</dt>
+              <dd>A logistic regression learns how each factor changes the monthly odds of leaving (a discrete-time survival model). A penalty keeps the coefficients small, because a company has few exits to learn from.</dd>
+              <dt>4 · Validate</dt>
+              <dd x-text="`Cross-validation by person: AUC ${d.model.auc} — a leaver is ranked above a stayer ${Math.round(100 * d.model.auc)} times in 100. Using only the department's exit rate gives ${d.model.baseline_auc}.${d.model.holdout ? ` Backtest: trained without ${d.model.holdout.period}, the model put ${d.model.holdout.captured} of the ${d.model.holdout.exits} people who then left among the 20 % it rated riskiest.` : ''}`"></dd>
+              <dt>5 · Score</dt>
+              <dd x-text="`Everyone employed today gets the probability of leaving voluntarily within ${d.model.horizon_months} months and the factors behind it. ${d.model.known_leavers} ${d.model.known_leavers === 1 ? 'person who has' : 'people who have'} already resigned ${d.model.known_leavers === 1 ? 'is' : 'are'} not scored. A new run replaces these scores; only the two latest runs keep personal scores.`"></dd>
+            </dl>
+          </article>
+          <article class="card span-5">
+            <div class="chart-title"><h3>Predicted and actual exits</h3><span>by fifth of predicted risk, cross-validated</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: d.model.calibration.map((b) => b.label), categories: true, digits: 1,
+              series: [{ name: 'Predicted', values: d.model.calibration.map((b) => b.predicted) }, { name: 'Actual', values: d.model.calibration.map((b) => b.actual) }], height: 200 })"></div>
+            <div class="figures" style="margin-top:12px">
+              <div><small>AUC</small><b x-text="d.model.auc ?? '—'"></b><span x-text="`department rates ${d.model.baseline_auc ?? '—'}`"></span></div>
+              <div><small>Riskiest 20 %</small><b x-text="num.format(d.model.top_share, '%')"></b><span>of the exits</span></div>
+            </div>
+          </article>
+          <article class="card span-12">
+            <div class="chart-title"><h3>Model runs</h3><span>the newest run is active</span></div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>As of</th><th>Trained by</th><th>Learned from</th><th class="right">Exits</th><th class="right">AUC</th><th class="right">Backtest</th><th class="right">Scored</th><th>Status</th></tr></thead>
+                <tbody>
+                  <template x-for="r in runs" :key="r.id">
+                    <tr>
+                      <td x-text="fmt.date(r.as_of)"></td>
+                      <td x-text="r.trained_by_name"></td>
+                      <td x-text="`${r.training_period} · ${r.rows.toLocaleString('en-GB')} person-months`"></td>
+                      <td class="right num" x-text="r.exits"></td>
+                      <td class="right num" x-text="r.auc ?? '—'"></td>
+                      <td class="right num" x-text="r.holdout ? `${r.holdout.captured} of ${r.holdout.exits}` : '—'"></td>
+                      <td class="right num" x-text="r.has_scores ? r.scored : 'deleted'"></td>
+                      <td><span class="chip" :class="r.status === 'active' && 'green'" x-text="r.status"></span></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+      </div>
+    </template>
+
+    <!-- Person: reasons, history and retention actions -->
+    <div class="modal-backdrop fade-in" x-show="person" x-cloak @keydown.escape.window="person = null" @click.self="person = null">
+      <div class="modal" style="max-width:760px">
+        <template x-if="person">
+          <div>
+            <div class="person-head">
+              <span class="avatar" :style="{ background: fmt.tint(person.full_name) }" x-text="fmt.initials(person.full_name)"></span>
+              <div class="grow"><h2 style="margin:0" x-text="person.full_name"></h2>
+                <div class="muted" style="font-size:13px" x-text="`${person.position_title} · ${person.department_name} · ${person.tenure_years} years in the company`"></div>
+                <div class="tags"><span class="tag star" x-show="person.high_performer">★ High performer</span>
+                  <span class="tag crit" x-show="person.critical_role" x-text="person.critical_role"></span></div></div>
+              <div style="text-align:right"><div class="big" x-text="`${Math.round(person.probability)} %`"></div>
+                <span class="status-chip" :class="levelChip(person.level)" x-text="`${person.level} risk`"></span>
+                <div class="change" :class="change(person).cls" x-text="change(person).text"></div></div>
+            </div>
+            <p class="muted" style="font-size:12.5px; margin:0 0 12px" x-text="`Probability of a voluntary exit within ${person.horizon_months} months, from the model of ${fmt.date(person.model_as_of)}. Shown to HR and the direct manager only.`"></p>
+            <div class="history" x-show="person.history.length > 1">History:
+              <template x-for="h in person.history" :key="h.as_of"><span><b x-text="`${Math.round(h.probability)} %`"></b> on <span x-text="fmt.date(h.as_of)"></span></span></template>
+            </div>
+
+            <h3 style="font-size:14px; margin:16px 0 6px">Why</h3>
+            <template x-for="f in person.all_factors" :key="f.key">
+              <div class="contrib">
+                <div><b x-text="f.label"></b><small x-text="f.text"></small></div>
+                <span class="axis" :title="f.contribution > 0 ? 'raises the risk' : 'lowers the risk'"><i :class="f.contribution >= 0 ? 'up' : 'down'" :style="contribBar(f)"></i></span>
+              </div>
+            </template>
+            <p class="definition">Right (orange): raises the risk against an average colleague; left (blue): lowers it.</p>
+
+            <h3 style="font-size:14px; margin:16px 0 6px" x-show="person.suggestions.length">Suggested actions</h3>
+            <template x-for="s in person.suggestions" :key="s.action_type">
+              <div class="suggestion"><div class="grow"><b x-text="s.label"></b><small x-text="s.reason"></small></div>
+                <button class="btn sm light" @click="form.action_type = s.action_type">Choose</button></div>
+            </template>
+
+            <h3 style="font-size:14px; margin:16px 0 6px">Retention actions</h3>
+            <template x-for="a in person.actions" :key="a.id">
+              <div class="action-row">
+                <div class="grow"><b x-text="a.action_label"></b>
+                  <small x-text="`${a.status === 'planned' ? (a.overdue ? '▲ overdue, due ' : 'due ') + fmt.date(a.due_date) : a.status} · by ${a.created_by_name}${a.note ? ' · ' + a.note : ''}`"></small>
+                  <small x-show="a.outcome" x-text="`Outcome: ${a.outcome}`"></small></div>
+                <span class="chip" :class="{ planned: 'orange', done: 'green', cancelled: '' }[a.status]" x-text="a.status"></span>
+                <button class="btn sm" x-show="a.status === 'planned'" @click="openComplete(a)">Complete</button>
+              </div>
+            </template>
+            <div class="muted" x-show="!person.actions.length" style="font-size:13px">None yet.</div>
+
+            <form @submit.prevent="planAction" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--line)">
+              <div class="form-error" x-show="formError" x-text="formError"></div>
+              <div class="grid-2">
+                <div class="field"><label>Action</label><select class="input" x-model="form.action_type">
+                  <template x-for="t in ACTION_TYPES" :key="t[0]"><option :value="t[0]" x-text="t[1]"></option></template></select></div>
+                <div class="field"><label>Due</label><input class="input" type="date" x-model="form.due_date" :min="hr.today()"></div>
+              </div>
+              <div class="field"><label>Note <span class="muted">(not shown to the employee)</span></label><textarea class="input" rows="2" x-model="form.note"></textarea></div>
+              <div class="modal-foot"><button type="button" class="btn light" @click="person = null">Close</button><button class="btn" :disabled="busy">Plan action</button></div>
+            </form>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Complete or cancel an action -->
+    <div class="modal-backdrop fade-in" x-show="completing" x-cloak @keydown.escape.window="completing = null" @click.self="completing = null">
+      <form class="modal" @submit.prevent="complete('done')" novalidate>
+        <h2>Complete the action</h2>
+        <p class="sub" x-text="completing && `${completing.action_label} for ${completing.employee_name}`"></p>
+        <div class="field"><label>Outcome</label><textarea class="input" rows="3" x-model="outcome" placeholder="What was agreed or changed?"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn danger left" @click="complete('cancelled')">Cancel the action</button>
+          <button type="button" class="btn light" @click="completing = null">Close</button><button class="btn">Mark as done</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script>
+  const ACTION_TYPES = [['stay_interview', 'Stay interview'], ['workload', 'Reduce workload and overtime'], ['wellbeing', 'Wellbeing conversation'],
+    ['compensation', 'Compensation review'], ['career', 'Career and development plan'], ['recognition', 'Recognition'],
+    ['flexibility', 'Flexible working'], ['other', 'Other']];
+
+  function retentionPage() {
+    const params = new URLSearchParams(location.search);
+    return {
+      d: null, loading: false, error: null, training: false, canExport: false, isManagerOnly: false,
+      departments: [], departmentId: params.get('department') || '', tab: params.get('tab') || '', allAlerts: false,
+      people: null, q: '', level: params.get('level') || '', page: 1, size: 20,
+      actions: [], actionStatus: 'planned', runs: [],
+      person: null, form: {}, formError: null, busy: false, completing: null, outcome: '',
+      async init() {
+        const user = await window.session;
+        this.canExport = user.roles.some((r) => ['hr', 'executive'].includes(r));
+        this.isManagerOnly = !this.canExport;
+        this.departments = this.flatten(await api.get('/api/departments/tree'));
+        this.$watch('tab', () => { this.remember(); this.loadTab(); });
+        await this.load();
+        if (params.get('person')) this.openPerson(Number(params.get('person')));
+      },
+      flatten(nodes, depth = 0) {
+        return nodes.flatMap((n) => [{ id: n.id, name: n.name, depth }, ...this.flatten(n.children || [], depth + 1)]);
+      },
+      tabs() {
+        const t = [];
+        if (this.d?.scope.can_see_people) t.push({ key: 'people', label: 'People at risk' });
+        t.push({ key: 'departments', label: 'Departments' }, { key: 'drivers', label: 'Drivers' });
+        if (this.d?.scope.can_see_people) t.push({ key: 'actions', label: 'Retention actions' });
+        t.push({ key: 'model', label: 'Model' });
+        return t;
+      },
+      async show(key) {
+        if (this.tab === key) await this.loadTab(); else this.tab = key;
+        this.$nextTick(() => document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      },
+      remember() {
+        const q = new URLSearchParams({ tab: this.tab });
+        if (this.departmentId) q.set('department', this.departmentId);
+        history.replaceState(null, '', `?${q}`);
+      },
+      query() { return this.departmentId ? { department_id: this.departmentId } : {}; },
+      get csvUrl() { return `/api/analytics/attrition.csv?${new URLSearchParams(this.query())}`; },
+      async load() {
+        this.loading = true;
+        this.error = null;
+        try {
+          this.d = await api.get('/api/analytics/attrition', this.query());
+          const keys = this.tabs().map((t) => t.key);
+          if (!keys.includes(this.tab)) this.tab = keys[0];
+          this.remember();
+          await this.loadTab();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.loading = false;
+        }
+      },
+      async loadTab() {
+        if (!this.d?.model) return;
+        if (this.tab === 'people') await this.loadPeople();
+        if (this.tab === 'actions') await this.loadActions();
+        if (this.tab === 'model' && this.canExport) this.runs = await api.get('/api/analytics/attrition/models');
+      },
+      async loadPeople() {
+        const q = { ...this.query(), page: this.page, size: this.size };
+        if (this.level) q.level = this.level;
+        if (this.q) q.q = this.q;
+        try { this.people = await api.get('/api/analytics/attrition/people', q); } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async loadActions() {
+        this.actions = await api.get('/api/analytics/attrition/actions', this.actionStatus ? { status: this.actionStatus } : {});
+      },
+      drill(id) {
+        this.departmentId = String(id);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.page = 1;
+        this.load();
+      },
+      // ----- Model card -----
+      modelLine() {
+        const m = this.d?.model;
+        if (!m) return '';
+        return `Trained by ${m.trained_by_name} on ${fmt.date(m.trained_at)} from ${m.rows.toLocaleString('en-GB')} person-months and ${m.exits} voluntary exits (${m.training_period}).`;
+      },
+      holdoutLine() {
+        const h = this.d?.model?.holdout;
+        return h ? `Backtest ${h.period}: ${h.captured} of ${h.exits} leavers in the riskiest 20 %` : '';
+      },
+      sinceLine() {
+        const s = this.d?.since;
+        return s ? `Since ${fmt.date(s.as_of)}: ${s.left} left, ${s.flagged} of them flagged (${s.expected} expected)` : '';
+      },
+      async retrain() {
+        this.training = true;
+        try {
+          const run = await api.post('/api/analytics/attrition/models');
+          Alpine.store('toast').show(`Model retrained: AUC ${run.auc}, ${run.scored} people scored`);
+          await this.load();
+        } catch (err) { Alpine.store('toast').error(err); } finally { this.training = false; }
+      },
+      // ----- Formatting -----
+      targetRate() { return this.d?.kpis.find((k) => k.key === 'predicted_rate')?.target ?? null; },
+      shownDepartments() { return this.d.departments.filter((r) => !r.suppressed); },
+      levelChip(level) { return { high: 'critical', medium: 'warning', low: 'ok' }[level]; },
+      change(p) {
+        if (p.previous_probability === null || p.previous_probability === undefined) return { text: 'new', cls: 'flat' };
+        const diff = Math.round(p.probability - p.previous_probability);
+        if (Math.abs(diff) < 1) return { text: '■ same', cls: 'flat' };
+        return { text: `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)} pts`, cls: diff > 0 ? 'up' : 'down' };
+      },
+      oddsBar(f) {
+        const max = Math.max(...this.d.drivers.map((x) => Math.abs(Math.log(x.odds_ratio))), 0.01);
+        const w = (100 * Math.abs(Math.log(f.odds_ratio))) / max;
+        return `left:0; width:${w}%; background:${f.direction === 'raises' ? 'var(--orange)' : 'var(--blue)'}`;
+      },
+      peopleBar(f) {
+        const max = Math.max(...this.d.drivers.map((x) => x.people || 0), 1);
+        return `width:${(100 * f.people) / max}%`;
+      },
+      contribBar(f) {
+        const max = Math.max(...this.person.all_factors.map((x) => Math.abs(x.contribution)), 0.01);
+        return `width:${(50 * Math.abs(f.contribution)) / max}%`;
+      },
+      kpiValue(k) {
+        if (k.key === 'auc') return Number(k.value).toFixed(2);
+        return Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+      },
+      delta(k) {
+        if (k.previous === null || k.value === null) return { text: '', cls: '' };
+        const diff = k.value - k.previous;
+        const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '■';
+        const amount = k.unit === '%' ? `${Math.abs(diff).toFixed(1)} pts` : Number(Math.abs(diff).toFixed(2)).toLocaleString('en-GB');
+        const good = k.better === 'none' || diff === 0 ? '' : (diff < 0) === (k.better === 'down') ? 'good' : 'bad';
+        return { text: `${arrow} ${amount} vs ${k.compared_to}`, cls: good };
+      },
+      // ----- Person and actions -----
+      async openPerson(id) {
+        try {
+          this.person = await api.get(`/api/analytics/attrition/people/${id}`);
+          const first = this.person.suggestions[0]?.action_type || 'stay_interview';
+          const due = new Date(); due.setDate(due.getDate() + 14);
+          this.form = { action_type: first, due_date: due.toISOString().slice(0, 10), note: '' };
+          this.formError = null;
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async planAction() {
+        this.busy = true;
+        this.formError = null;
+        try {
+          const a = await api.post('/api/analytics/attrition/actions', { employee_id: this.person.employee_id, ...this.form });
+          Alpine.store('toast').show(`${a.action_label} planned for ${a.employee_name}`);
+          await this.openPerson(this.person.employee_id);
+          await this.refresh();
+        } catch (err) { this.formError = err.message; } finally { this.busy = false; }
+      },
+      openComplete(a) { this.completing = a; this.outcome = ''; },
+      async complete(status) {
+        try {
+          await api.patch(`/api/analytics/attrition/actions/${this.completing.id}`, { status, outcome: this.outcome || null });
+          Alpine.store('toast').show(status === 'done' ? 'Action completed' : 'Action cancelled');
+          const id = this.completing.employee_id;
+          this.completing = null;
+          if (this.person && this.person.employee_id === id) await this.openPerson(id);
+          await this.refresh();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async refresh() {
+        this.d = await api.get('/api/analytics/attrition', this.query());
+        await this.loadTab();
+      },
+    };
+  }
+</script>
+</body>
+</html>

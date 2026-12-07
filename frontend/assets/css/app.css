@@ -288,6 +288,8 @@ table.table { width: 100%; border-collapse: collapse; }
 .chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend i.rect { width: 10px; height: 10px; border-radius: 3px; }
 .chart-legend i.line { width: 14px; height: 2px; border-radius: 2px; }
+.chart-legend i.line.dashed { height: 0; border-top: 2px dashed currentColor; border-radius: 0; }
+.chart-legend i.band { width: 14px; height: 10px; border-radius: 3px; opacity: .35; }
 .chart-empty { padding: 36px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
 
 .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 14px; margin-bottom: 14px; }

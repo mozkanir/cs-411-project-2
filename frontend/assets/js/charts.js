@@ -7,6 +7,10 @@
  * view on the page for every chart. Text uses the text inks, never the series colours.
  * Labels come from API data, so they are always set with textContent, never innerHTML.
  *
+ * Forecasts (workforce planning): `split` is the index of the first forecast month; a vertical
+ * hairline marks today, forecast columns are lighter and a series with `dashFrom` continues as a
+ * dashed line (the usual reading of a projection). `band` draws a range (low–high) behind the lines.
+ *
  * Usage (Alpine):  <div class="chart" x-effect="charts.line($el, { labels, series: [...] })"></div>
  * A chart re-renders by itself when its container changes size (e.g. a tab becomes visible).
  */
@@ -18,6 +22,7 @@ const CHART_COLORS = {
   ink: '#8b8f9a',
   ink2: '#4a4d57',
   spark: '#b4b8c2',
+  reference: '#8b8f9a', // neutral reference series (e.g. "without new hires"); never a categorical slot
   surface: '#ffffff',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -138,8 +143,9 @@ const charts = (() => {
     series.forEach((s) => {
       const item = document.createElement('span');
       const key = document.createElement('i');
-      key.className = kind === 'line' ? 'line' : 'rect';
-      key.style.background = s.color;
+      key.className = s.band ? 'band' : kind === 'line' ? (s.dashed ? 'line dashed' : 'line') : 'rect';
+      if (s.dashed) key.style.color = s.color;
+      else key.style.background = s.color;
       const name = document.createElement('span');
       name.textContent = s.name;
       item.append(key, name);
@@ -179,7 +185,9 @@ const charts = (() => {
       const m = mount(box, render);
       if (!m) return;
       const series = opts.series.map((s, i) => ({ color: CHART_COLORS.series[i], ...s }));
-      const values = series.flatMap((s) => s.values).filter((v) => v !== null && v !== undefined);
+      const band = opts.band || null;
+      const values = series.flatMap((s) => s.values).concat(band ? [...band.low, ...band.high] : [])
+        .filter((v) => v !== null && v !== undefined);
       const height = opts.height || 210;
       if (!values.length) { empty(box, opts.empty); return; }
       let lo = Math.min(...values, opts.target ?? Infinity);
@@ -205,13 +213,25 @@ const charts = (() => {
           { fill: CHART_COLORS.ink2, 'font-size': 10.5 });
       }
 
+      if (band) { // the range behind the lines, e.g. 80 % of outcomes
+        const pts = band.low.map((v, i) => [v, band.high[i], i]).filter(([a, b]) => a != null && b != null);
+        if (pts.length > 1) {
+          const d = pts.map(([, hiV, i], k) => `${k ? 'L' : 'M'}${xOf(i)},${yOf(hiV)}`).join('')
+            + pts.slice().reverse().map(([loV, , i]) => `L${xOf(i)},${yOf(loV)}`).join('') + 'Z';
+          node('path', { d, fill: band.color || CHART_COLORS.reference, opacity: 0.16 }, svg);
+        }
+      }
+      if (opts.split != null) splitRule(svg, opts, xOf(opts.split - 0.5), top, bottom);
+
       series.forEach((ser) => {
-        let d = ''; let pen = false;
+        let d = ''; let dashed = ''; let pen = false; let penDash = false;
         ser.values.forEach((v, i) => {
-          if (v === null || v === undefined) { pen = false; return; }
-          d += `${pen ? 'L' : 'M'}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`;
-          pen = true;
+          if (v === null || v === undefined) { pen = false; penDash = false; return; }
+          const point = `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`;
+          if (ser.dashFrom == null || i < ser.dashFrom) { d += `${pen ? 'L' : 'M'}${point}`; pen = true; }
+          if (ser.dashFrom != null && i >= ser.dashFrom - 1) { dashed += `${penDash ? 'L' : 'M'}${point}`; penDash = true; }
         });
+        if (dashed) node('path', { d: dashed, fill: 'none', stroke: ser.color, 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round' }, svg);
         if (series.length === 1 && opts.area !== false) {
           const pts = ser.values.map((v, i) => [v, i]).filter(([v]) => v !== null && v !== undefined);
           if (pts.length > 1) {
@@ -244,9 +264,14 @@ const charts = (() => {
           if (v !== null && v !== undefined) { dots[k].setAttribute('cx', xOf(i)); dots[k].setAttribute('cy', yOf(v)); }
         });
         const yTop = Math.min(...series.map((ser) => (ser.values[i] == null ? bottom : yOf(ser.values[i]))));
-        showTip(box, m.tip, tipTitle(opts, i), series.map((ser) => ({
+        const rows = series.filter((ser) => !(opts.split != null && ser.values[i] == null)).map((ser) => ({
           color: ser.color, name: ser.name, value: ser.values[i] == null ? 'No data' : num.format(ser.values[i], opts.unit, opts.digits),
-        })), xOf(i), yTop);
+        }));
+        if (band && band.low[i] != null) {
+          rows.push({ color: band.color || CHART_COLORS.reference, name: band.name,
+            value: `${num.format(band.low[i], opts.unit, opts.digits)} – ${num.format(band.high[i], opts.unit, opts.digits)}` });
+        }
+        showTip(box, m.tip, tipTitle(opts, i) + (opts.split != null && i >= opts.split ? ' · forecast' : ''), rows, xOf(i), yTop);
         box._index = i;
       };
       const hide = () => { cross.setAttribute('opacity', 0); dots.forEach((d) => d.setAttribute('opacity', 0)); m.tip.hidden = true; };
@@ -257,9 +282,16 @@ const charts = (() => {
       });
       hit.addEventListener('pointerleave', hide);
       keyboard(box, n, at, hide);
-      legend(box, series, 'line');
+      legend(box, band ? [...series, { name: band.name, color: band.color || CHART_COLORS.reference, band: true }] : series, 'line');
     };
     render();
+  }
+
+  /** A hairline between history and forecast, labelled on both sides. */
+  function splitRule(svg, opts, x, top, bottom) {
+    node('line', { x1: x, x2: x, y1: top - 4, y2: bottom, stroke: CHART_COLORS.ink2, 'stroke-width': 1, opacity: 0.4 }, svg);
+    text(svg, x - 6, top + 2, opts.splitLabels?.[0] ?? 'Actual', { 'text-anchor': 'end', 'font-size': 10.5 });
+    text(svg, x + 6, top + 2, opts.splitLabels?.[1] ?? 'Forecast', { 'font-size': 10.5, fill: CHART_COLORS.ink2 });
   }
 
   /** Columns per month, grouped when there are two series. Options like `line`. */
@@ -293,10 +325,12 @@ const charts = (() => {
           if (v === null || v === undefined || v <= 0) return;
           const x = xOf(i) - (k * barW + 2 * (k - 1)) / 2 + j * (barW + 2);
           const y = yOf(v); const r = Math.min(4, barW / 2, bottom - y);
-          node('path', { d: `M${x},${bottom}V${y + r}Q${x},${y} ${x + r},${y}H${x + barW - r}Q${x + barW},${y} ${x + barW},${y + r}V${bottom}Z`, fill: ser.color }, g);
+          const future = opts.split != null && i >= opts.split;
+          node('path', { d: `M${x},${bottom}V${y + r}Q${x},${y} ${x + r},${y}H${x + barW - r}Q${x + barW},${y} ${x + barW},${y + r}V${bottom}Z`, fill: ser.color, 'fill-opacity': future ? 0.5 : 1 }, g);
         });
       }
       node('line', { x1: left, x2: right, y1: bottom, y2: bottom, stroke: CHART_COLORS.axis, 'stroke-width': 1 }, svg);
+      if (opts.split != null) splitRule(svg, opts, left + band * opts.split, top, bottom);
       if (opts.target !== null && opts.target !== undefined) {
         const ty = yOf(opts.target);
         node('line', { x1: left, x2: right, y1: ty, y2: ty, stroke: CHART_COLORS.ink2, 'stroke-width': 1, opacity: 0.55 }, svg);
@@ -309,7 +343,7 @@ const charts = (() => {
       }
       const at = (i) => {
         groups.forEach((g, j) => g.setAttribute('opacity', j === i ? 1 : 0.45));
-        showTip(box, m.tip, tipTitle(opts, i), series.map((ser) => ({
+        showTip(box, m.tip, tipTitle(opts, i) + (opts.split != null && i >= opts.split ? ' · forecast' : ''), series.map((ser) => ({
           color: ser.color, name: ser.name, value: ser.values[i] == null ? 'No data' : num.format(ser.values[i], opts.unit, opts.digits),
         })), xOf(i), top + 10);
       };

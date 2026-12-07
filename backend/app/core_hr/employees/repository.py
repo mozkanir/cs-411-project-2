@@ -118,6 +118,20 @@ def workforce_between(db: Session, start, end):
     ).order_by(Employee.id)).all()
 
 
+def contract_starts(db: Session):
+    """(employee_id, start_date) of every contract; no salaries (Module 3)."""
+    return db.execute(select(Contract.employee_id, Contract.start_date)).all()
+
+
+def job_changes(db: Session):
+    """(employee_id, start_date) of every job history entry that is not the hire (Module 3)."""
+    return db.execute(select(JobHistory.employee_id, JobHistory.start_date).where(JobHistory.reason != "Hired")).all()
+
+
+def by_ids(db: Session, ids) -> list[Employee]:
+    return list(db.scalars(select(Employee).where(Employee.id.in_(list(ids)))).all())
+
+
 def contracts_overlapping(db: Session, start, end) -> list[Contract]:
     return list(db.scalars(select(Contract).where(
         Contract.start_date <= end, or_(Contract.end_date.is_(None), Contract.end_date >= start),

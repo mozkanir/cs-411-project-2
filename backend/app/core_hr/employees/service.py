@@ -34,6 +34,7 @@ from app.core_hr.employees.schemas import (
     EmployeeSummary,
     JobHistoryOut,
     PersonNode,
+    PersonRef,
     QualificationCreate,
     SensitiveData,
     WorkforceRecord,
@@ -182,6 +183,25 @@ def workforce(db: Session, start: date, end: date) -> list[WorkforceRecord]:
     Used by Module 3 (analytics); names, contact data and sensitive fields are not included.
     """
     return [WorkforceRecord(**row._mapping) for row in repo.workforce_between(db, start, end)]
+
+
+def career_moves(db: Session) -> dict[int, list[date]]:
+    """Days on which each person's pay or job changed after the hire: new contracts (raises) and job
+    changes, oldest first. Only dates, never salaries (Module 3: years since the last progress)."""
+    hired = {r.id: r.hire_date for r in repo.workforce_between(db, date.min, date.max)}
+    moves: dict[int, set[date]] = {}
+    for employee_id, day in [*repo.contract_starts(db), *repo.job_changes(db)]:
+        if employee_id in hired and day > hired[employee_id]:
+            moves.setdefault(employee_id, set()).add(day)
+    return {employee_id: sorted(days) for employee_id, days in moves.items()}
+
+
+def directory(db: Session, ids) -> dict[int, PersonRef]:
+    """Name, number, job and sign-in account of the given employees, in one query. For pages that
+    already decided the viewer may see these people (Module 3: retention lists)."""
+    return {e.id: PersonRef(id=e.id, full_name=e.full_name, employee_no=e.employee_no,
+                            position_title=e.position.title, department_name=e.department.name,
+                            user_id=e.user_id, manager_id=e.manager_id) for e in repo.by_ids(db, ids)} if ids else {}
 
 
 def contracts_in(db: Session, start: date, end: date) -> dict[int, list[Contract]]:

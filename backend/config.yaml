@@ -59,3 +59,23 @@ analytics:
     vacancy_rate: 8.0                # % of planned seats that are empty
     time_to_hire_days: 30            # average days from application to hire
     overtime_hours_per_employee: 8   # per month
+  planning:                          # workforce planning and forecasting (3.2.2, NFR-MOD-04)
+    history_months: 12               # attrition, hiring pace, availability and bonuses are measured over this period
+    horizon_months: 12               # default forecast horizon (6–24 months)
+    interval_z: 1.28                 # width of the headcount range: 1.28 = 80 % interval
+    shrinkage_person_months: 60      # small departments' attrition rate leans on the company rate
+    hiring_pace_factor: 1.5          # warn when the needed hiring pace exceeds the past pace by this factor
+    cost_months: 3                   # latest approved payroll months behind the cost per head
+  attrition:                         # retention and attrition prediction (3.2.3, NFR-MOD-05)
+    training_months: 12              # the model learns from the person-months of this period
+    horizon_months: 12               # risk = probability of a voluntary exit within this period
+    lookback_months: 3               # overtime and absence are measured over the months before
+    involuntary_reasons: [Dismissal, End of contract, Retirement]   # not predicted: the company decided
+    high_risk: 0.35                  # probability from which a person has a high risk
+    medium_risk: 0.18
+    regularization: 10.0             # L2 penalty: keeps the model simple and its risks modest with few exits
+    folds: 5                         # cross-validation folds (grouped by person)
+    holdout_months: 3                # backtest: the last months are predicted by a model that never saw them
+    min_exits: 8                     # voluntary exits needed to train a model
+    retrain_days: 35                 # an older model is flagged as stale
+    high_performer_rating: 4         # rating from which an at-risk person is a regretted loss

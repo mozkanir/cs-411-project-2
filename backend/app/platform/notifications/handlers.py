@@ -168,6 +168,43 @@ def on_enrollment_decided(db, program_title, approved, user_id, **_):
     service.notify(db, user_id, f"Your training request was {verb}", f"{program_title}.", link="/learning.html#mine")
 
 
+def on_workforce_plan_approved(db, plan_name, approver_name, approver_user_id=None, **_):
+    """HR and the other executives learn that the forecast now follows a new plan (Module 3)."""
+    recipients = set(users.active_ids_with_role(db, "hr")) | set(users.active_ids_with_role(db, "executive"))
+    for user_id in sorted(recipients - {approver_user_id}):
+        service.notify(db, user_id, "Workforce plan approved",
+                       f"{approver_name} approved \"{plan_name}\". The workforce forecast now follows its objectives.",
+                       link="/planning.html")
+
+
+def on_attrition_model_trained(db, managers, high_risk, trainer_user_id=None, **_):
+    """Managers learn that someone in their team now has a high risk (never the person themself);
+    HR learns that new risks are available (Module 3, 3.2.3)."""
+    for user_id, count in sorted(managers.items()):
+        if user_id == trainer_user_id:
+            continue
+        who = "Someone in your team has" if count == 1 else f"{count} people in your team have"
+        service.notify(db, user_id, "Attrition risk in your team",
+                       f"{who} a high risk of leaving. Plan a conversation before they decide.",
+                       link="/retention.html?tab=people")
+    for user_id in sorted(set(users.active_ids_with_role(db, "hr")) - {trainer_user_id}):
+        service.notify(db, user_id, "Attrition risks updated",
+                       f"The attrition model was retrained: {high_risk} people have a high risk of leaving.",
+                       link="/retention.html")
+
+
+def on_retention_action_planned(db, employee_name, action_label, due_date, planned_by_hr, planner_user_id,
+                                manager_user_id=None, **_):
+    """HR planned an action: the manager is told. A manager planned one: HR can support it."""
+    body = f"{action_label} for {employee_name}, due {due_date:%d %b %Y}."
+    if planned_by_hr:
+        recipients = {manager_user_id} if manager_user_id else set()
+    else:
+        recipients = set(users.active_ids_with_role(db, "hr"))
+    for user_id in sorted(recipients - {planner_user_id, None}):
+        service.notify(db, user_id, "Retention action planned", body, link="/retention.html?tab=actions")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -193,3 +230,6 @@ def register(bus: EventBus) -> None:
     bus.subscribe("feedback.given", on_feedback_given)
     bus.subscribe("enrollment.requested", on_enrollment_requested)
     bus.subscribe("enrollment.decided", on_enrollment_decided)
+    bus.subscribe("workforce_plan.approved", on_workforce_plan_approved)
+    bus.subscribe("attrition_model.trained", on_attrition_model_trained)
+    bus.subscribe("retention_action.planned", on_retention_action_planned)

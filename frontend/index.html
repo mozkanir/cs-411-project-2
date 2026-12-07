@@ -108,7 +108,13 @@
         <article class="card blue soon span-12 rise">
           <h3>People analytics</h3>
           <p>Headcount, turnover, absenteeism, hiring, labor costs and productivity, with the departments that need attention.</p>
-          <a class="btn lime" href="/analytics.html" style="align-self:flex-start; margin-top:14px">Open the HR dashboard</a>
+          <p x-show="$store.session.has('hr', 'executive')">Workforce planning forecasts staffing, capacity and personnel costs from the business objectives and the history.</p>
+          <p>Attrition risk predicts who may leave in the next year and why, so HR and managers can act before people decide.</p>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:14px">
+            <a class="btn lime" href="/analytics.html">Open the HR dashboard</a>
+            <a class="btn light" href="/planning.html" x-show="$store.session.has('hr', 'executive')">Workforce planning</a>
+            <a class="btn light" href="/retention.html">Attrition risk</a>
+          </div>
         </article>
       </template>
 

@@ -15,6 +15,7 @@ Definitions:
 """
 
 from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date, timedelta
 
@@ -44,6 +45,21 @@ def label(month: Month) -> str:
 
 def previous(month: Month) -> Month:
     return (month[0] - 1, 12) if month[1] == 1 else (month[0], month[1] - 1)
+
+
+# ---------- Organization ----------
+
+def subtree(departments, root_id: int) -> set[int]:
+    """A department and all its sub-departments (``departments`` have ``id`` and ``parent_id``)."""
+    children = defaultdict(list)
+    for d in departments:
+        children[d.parent_id].append(d.id)
+    found, stack = set(), [root_id]
+    while stack:
+        current = stack.pop()
+        found.add(current)
+        stack.extend(children[current])
+    return found
 
 
 # ---------- Small helpers ----------

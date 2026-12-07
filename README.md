@@ -5,7 +5,8 @@ CS411 Software Architecture, Project #2 (Bilkent University).
 This repository contains the **platform** (users, roles, sign-in, audit log, notifications)
 **Module 1 – Core HR** (organization, employees, attendance, leave, payroll and
 self-service), **Module 2 – Talent** (competencies, recruitment, onboarding, performance, learning and career)
-and, from **Module 3 – People Analytics**, feature 3.2.1, the **HR analytics dashboard**. The rest of
+and, from **Module 3 – People Analytics**, features 3.2.1, the **HR analytics dashboard**, 3.2.2,
+**workforce planning & forecasting**, and 3.2.3, **employee retention & attrition prediction**. The rest of
 Modules 3–4 are built on top of the same platform.
 
 The system is a **modular monolith** (AD-1): a Python REST API in `backend/` and a static
@@ -47,7 +48,9 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 │   │   │   └── career/       career paths, 9-box talent review, succession planning
 │   │   └── analytics/        Module 3
 │   │       ├── dashboard/    HR analytics dashboard: scope and privacy (service.py), formulas (kpis.py)
-│   │       └── business/     monthly business figures (revenue) for productivity
+│   │       ├── business/     monthly business figures (revenue) for productivity
+│   │       ├── planning/     workforce plans and the forecast: models (forecast.py), measurement and recommendations (service.py)
+│   │       └── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
 │   └── tests/                automated tests (pytest)
 │       ├── platform/         platform requirements
 │       ├── core_hr/          Module 1 requirements
@@ -92,7 +95,10 @@ uvicorn app.main:app --reload
 To try the system with a realistic company, seed an **empty** database: 300 employees with
 contracts and two years of turnover, a year of attendance, leave and overtime, salary components
 and bonuses, approved payroll runs up to the month before last, HR requests, the Module 2 talent
-data with two years of recruitment history, and monthly revenue figures. The script refuses to
+data with two years of recruitment history, monthly revenue figures, and workforce plans (one approved,
+one draft) with three signed hires and a resignation for next month, and two attrition model runs
+(last month's and today's) with retention actions. Exits, overtime, sick days, pay, raises and ratings are
+generated so that people who leave show the usual warning signs before they go. The script refuses to
 write to a database that already has employees.
 
 ```
@@ -131,11 +137,65 @@ Sign in as `hr@hrm.demo` or `executive@hrm.demo` and open **Analytics → HR das
 4. Sign in as `manager@hrm.demo`: the same dashboard for the manager's own organization, without
    labor costs and revenue. **Export CSV** downloads the figures (the export is audited).
 
+### Demo of workforce planning (Module 3, feature 3.2.2)
+
+Sign in as `executive@hrm.demo` (or `hr@hrm.demo`) and open **Analytics → Workforce planning**:
+
+1. The forecast follows the approved *Workforce plan* of next year (revenue +12 %, revenue per employee +5 %,
+   a 20 % raise in January, targets for Backend, Sales and Operations). The KPI row shows the headcount with
+   the plan against today, the required headcount, the hires needed (three people have already signed and
+   start next month), the expected exits, next year's labor cost and its share of revenue.
+2. *Recommended actions* say where to act: departments that must start recruiting now (Sales, after its high
+   attrition), the hiring pace that must rise, teams whose overtime equals more than one full-time person,
+   departments that need more planned seats, attrition that has risen against the year before, and labor cost
+   that grows faster than revenue because of the January raise.
+3. **Headcount**: the actual line continues as the plan; the grey band is the headcount without new hires
+   (80 % range); the bridge on the right goes from today to the horizon. **Hiring plan**: per department the
+   hires needed, signed hires, open seats, the pace and the date to start recruiting; click a row to drill down.
+   **Capacity**: available full-time equivalents dip in the summer holidays. **Costs**: the January raise and the
+   December bonuses are visible in the forecast. **Method** explains every formula and checks the exit forecast
+   against the last year.
+4. Choose **Historical trend** in the plan filter to compare with the trend, or the draft *Growth scenario*
+   (prepared by HR). As the executive, open **Workforce plans** and approve the draft: it becomes the
+   approved plan, the old one is archived and HR is notified. **Copy** an approved plan to change it.
+5. Live data changes the forecast: as the recruiter, hire the applicant at the offer stage with a start date
+   next month (signed hires rise); as the executive, enter last month's revenue (revenue forecast and cost
+   share change). **Export CSV** downloads the forecast (audited).
+
+### Demo of attrition prediction (Module 3, feature 3.2.3)
+
+Sign in as `hr@hrm.demo` and open **Analytics → Attrition risk**:
+
+1. The model card says what the risks are based on: trained today from about 2,900 person-months and
+   30 voluntary exits of the last year; its AUC (about 0.83) is well above that of the department exit
+   rates (about 0.66), and in the backtest most people who left in the last 3 months were among the 20 % it
+   rated riskiest. *Since 1 …* shows how many people left after last month's run and how many it had flagged.
+2. KPI tiles: expected voluntary exits against the last 12 months, the predicted attrition rate against the
+   turnover target, people and high performers at high risk, open retention actions and the model's accuracy.
+   *Needs attention*: high performers at risk without an action, a successor for Head of Backend at high
+   risk, Backend (main factor: overtime) and Sales (colleagues who left) above the target.
+3. **People at risk**: everyone in the scope, riskiest first, with the change since last month's run and the
+   main reasons. Open the senior backend developer marked *★ High performer* and *Successor for Head of
+   Backend*: heavy overtime, pay below peers in the same position, no raise for over three years. The panel
+   shows every factor (raising or lowering the risk), suggested actions and the action form.
+4. Sign in as `manager@hrm.demo`: a notification says someone in the team has a high risk. The page shows
+   the manager's organization and only the direct reports, with pay as a factor but without numbers. Plan a
+   *Compensation review* for the senior developer: HR is notified. (`employee@hrm.demo` has no access; the
+   employee never sees a score.)
+5. Back as HR: **Retention actions** lists the seeded actions (one overdue, one done with its outcome);
+   complete one. **Departments** compares predicted and past attrition, **Drivers** shows how each factor
+   changes the odds of leaving, **Model** explains the five pipeline steps, the calibration and the runs.
+   **Retrain model** runs the pipeline again (about a second). As `executive@hrm.demo` the same page shows
+   aggregates only. **Export CSV** has no names and is audited.
+
 ### Configuration
 
 Business rules live in `backend/config.yaml`: the standard working day, the default leave
 types and their yearly entitlements, the income tax, social security and overtime rates, the
-talent rules, and the analytics targets, minimum group size and absence leave types.
+talent rules, the analytics targets, minimum group size and absence leave types, and the forecasting settings
+(history period, horizon, range, attrition weighting of small departments, hiring pace warning) and the
+attrition model (training period, risk horizon, risk bands, penalty, folds, minimum exits, exit reasons that
+are not voluntary).
 Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_KEY` and
 `HRM_ADMIN_PASSWORD`.
 
@@ -143,7 +203,7 @@ Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_K
 
 ```
 cd backend
-uv run pytest                    # all tests (about 45 seconds)
+uv run pytest                    # all tests (about 60 seconds)
 uv run pytest -m "not perf"      # without the 5,000-employee performance tests
 uv run pytest tests/core_hr      # one area
 uv run pytest tests/talent       # Module 2

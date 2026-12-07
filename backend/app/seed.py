@@ -1,5 +1,6 @@
 """Demo data: a company with departments, employees, contracts, a year of attendance, leave and
-turnover, salary components, HR requests and approved payroll runs.
+turnover, salary components, HR requests, approved payroll runs, talent data and, for Module 3,
+business figures and workforce plans.
 
 Run on an empty database (the configured one, or another with --database):
 
@@ -83,6 +84,13 @@ EXIT_WEIGHTS = [40, 22, 14, 10, 9, 5]
 
 # Sick leave is more common in some departments.
 SICK_FACTOR = {"OPS": 1.6, "SAL": 1.3, "HR": 1.1}
+
+# Module 3 (3.2.3): every person has a hidden propensity to leave between 0 and 1. It makes exits more
+# likely and leaves the traces the attrition model can learn from: more overtime (rising before an exit),
+# more sick and unexcused days, pay at the low end of the range, fewer raises and, sometimes, a lower
+# rating. The propensity itself is never stored.
+def _exit_factor(propensity: float) -> float:
+    return 2.5 * propensity ** 1.5  # 1.0 on average, so the department exit rates stay the same
 
 DEMO_ACCOUNTS = {
     "hr": ("hr@hrm.demo", ["employee", "hr", "manager"]),
@@ -245,11 +253,21 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
     # years, with more turnover in Sales and Operations, so the analytics dashboard has a story to tell.
     demo_emails = {email for email, _ in DEMO_ACCOUNTS.values()}
     code_of = {d.id: code for code, d in departments.items()}
+    risk_rng = random.Random(seed * 7 + 3)  # separate stream: the propensity does not shift the other draws
+    propensity = {e.id: (0.3 if level == 0 or u.email in demo_emails else risk_rng.random())
+                  for e, u, _p, level in people}
+    # The retention story of the demo: a senior backend developer, a top performer and successor of the
+    # Head of Backend, who works a lot of overtime, earns less than peers and has had no raise for years.
+    star = next((e for e, u, pos, level in people if code_of[e.department_id] == "BE" and level == 1
+                 and u.email not in demo_emails), None)
+    if star is not None:
+        propensity[star.id] = 0.97
+        star.hire_date = today - timedelta(days=1320)
     for employee, user, _position, level in people:
-        if level == 0 or user.email in demo_emails:
+        if level == 0 or user.email in demo_emails or employee is star:
             continue
         code = code_of[employee.department_id]
-        if rng.random() < EXIT_CHANCE.get(code, 0.1):  # left within the last two years
+        if rng.random() < EXIT_CHANCE.get(code, 0.1) * _exit_factor(propensity[employee.id]):  # left within the last two years
             recent = code == "SAL" and rng.random() < 0.5  # Sales lost more people lately
             first, last = max(employee.hire_date + timedelta(days=30), today - timedelta(days=730)), today - timedelta(days=5)
             if recent:
@@ -277,9 +295,11 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
     rows_contract, rows_history = [], []
     for employee, _user, position, level in people:
         low, high = SALARY[min(level, len(SALARY) - 1)]
-        salary = Decimal(rng.randrange(low, high, 500))
+        p = propensity[employee.id]
+        quantile = min(1.0, max(0.0, 0.5 * rng.random() + 0.5 * (1 - p)))  # people who leave are often paid less
+        salary = Decimal(int(low + quantile * (high - low)) // 500 * 500)
         end = employee.termination_date
-        if (today - employee.hire_date).days > 500 and rng.random() < 0.4:  # one raise
+        if (today - employee.hire_date).days > 500 and rng.random() < 0.6 * (1.15 - p) and employee is not star:  # one raise
             raise_on = employee.hire_date + timedelta(days=rng.randint(200, (today - employee.hire_date).days - 100))
             if not end or raise_on < end:
                 rows_contract.append(Contract(employee_id=employee.id, contract_type="permanent",
@@ -352,7 +372,8 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
             if rng.random() < holiday:
                 kind = "UNPAID" if rng.random() < 0.1 else "ANNUAL"
                 take(kind, rng.randint(2, 5), "Holiday" if kind == "ANNUAL" else "Personal matters")
-            sick = (0.17 if month in (12, 1, 2) else 0.11 if month in (3, 11) else 0.06) * SICK_FACTOR.get(code, 1)
+            sick = ((0.17 if month in (12, 1, 2) else 0.11 if month in (3, 11) else 0.06) * SICK_FACTOR.get(code, 1)
+                    * (0.4 + 1.3 * propensity[employee.id]))
             if rng.random() < sick:
                 take("SICK", rng.choices([1, 2, 3, 4, 5], weights=[30, 30, 20, 12, 8])[0], "Flu")
             if not attendance:
@@ -362,14 +383,20 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
                 overtime_chance = 0.42
             elif quarter_end and code == "SAL":
                 overtime_chance = 0.35
-            no_show = 0.015 if code in ("OPS", "SAL") else 0.007
+            p = propensity[employee.id]
+            overtime_chance *= 0.4 + 1.3 * p
+            before_exit = employee.termination_date and 0 <= (employee.termination_date - first).days < 100
+            if before_exit:
+                overtime_chance *= 1.5  # the months before a resignation
+            extra = 1 if p > 0.75 else 0
+            no_show = (0.015 if code in ("OPS", "SAL") else 0.007) * (0.3 + 1.6 * p) * (2 if before_exit else 1)
             for day in days:
                 if day in off or rng.random() < no_show:
                     continue
                 start = datetime(day.year, day.month, day.day, 5, 30, tzinfo=utc) + timedelta(minutes=rng.randint(0, 60))
                 hours = 8 + rng.uniform(-0.25, 0.25)
                 if rng.random() < overtime_chance:
-                    hours += rng.choice([0.5, 1, 1.5, 2, 3])
+                    hours += rng.choice([0.5, 1, 1.5, 2, 3]) + extra
                 attendance_rows.append({"employee_id": employee.id, "work_date": day, "check_in": start,
                                         "check_out": start + timedelta(hours=hours)})
     # Leave waiting for the manager's decision.
@@ -428,7 +455,8 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
 
     # ----- Module 2: competencies and recruitment (app/seed_talent.py) -----
     result.talent = seed_talent.populate(db, rng, settings, password_hash,
-                                         {role: email for role, (email, _) in DEMO_ACCOUNTS.items()})
+                                         {role: email for role, (email, _) in DEMO_ACCOUNTS.items()},
+                                         propensity=propensity, stars={star.id} if star else set())
 
     # ----- Approved payroll runs up to the month before last; last month is left for the demo -----
     if payroll and settings is not None:
@@ -445,7 +473,10 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
         db.commit()
 
     # ----- Module 3: business figures for the productivity indicators (app/seed_analytics.py) -----
-    result.analytics = seed_analytics.populate(db, rng, today)
+    result.analytics = seed_analytics.populate(db, rng, today, password_hash=password_hash)
+    result.employees += result.analytics["signed_hires"]  # people who have signed and start next month
+    if settings is not None and history_months >= 6:  # the attrition model needs a year of attendance
+        result.analytics.update(seed_analytics.retention(db, settings, today, star.id if star else None))
 
     result.accounts = {role: email for role, (email, _) in DEMO_ACCOUNTS.items()}
     return result
@@ -492,6 +523,12 @@ def main(argv: list[str] | None = None) -> int:
           f"{result.talent['career_paths']} career paths, {result.talent['potential_ratings']} potential ratings")
     print(f"  {result.talent['past_hires']} past hires through recruitment, "
           f"{result.analytics['business_figures']} months of business figures")
+    print(f"  {result.analytics['workforce_plans']} workforce plans (one approved, one draft), "
+          f"{result.analytics['signed_hires']} signed hires and {result.analytics['resignations']} resignation "
+          "for next month")
+    if result.analytics.get("attrition_runs"):
+        print(f"  {result.analytics['attrition_runs']} attrition model runs ({result.analytics['high_risk']} people at "
+              f"high risk), {result.analytics['retention_actions']} retention actions")
     print(f"Demo accounts (password '{DEMO_PASSWORD}'):")
     for role, email in result.accounts.items():
         print(f"  {role:<10} {email}")
