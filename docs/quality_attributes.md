@@ -44,7 +44,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 
 **How we achieve it:**
 - Database indexes on frequently queried fields and pagination for all lists.
-- Caching of dashboard metrics.
+- Dashboard metrics are calculated with aggregate database queries and a few bulk service calls per request, instead of one query per employee (AD-15).
 - Heavy operations (payroll runs, model training) do not block user requests.
 - Response times are measured with load tests on a generated dataset.
 

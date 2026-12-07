@@ -108,6 +108,61 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 - **Rationale:** Invalid transitions are impossible from any client, including external systems (Reliability, Interoperability). Rules in the service layer cannot be skipped by a new endpoint or page (Security, Data Privacy).
 - **Trade-off:** Changing the stages needs a configuration change and a restart.
 
+### AD-15: Analytics reads live data through services and keeps no copy
+- **Decision:** The `analytics` module owns only the business figures (monthly revenue). Every dashboard request reads the facts it needs through bulk service functions of the other modules (`employees.workforce`, `attendance.monthly_totals`, `leave.approved_between`, `payroll.approved_costs`, `recruitment.application_facts`, …) and computes the indicators from them. Large data (attendance) is summed in the database, so a request makes about a dozen queries whatever the company size.
+- **Rationale:** The dashboard is always current (an approved payroll run or a new hire shows up on the next page load) and there is a single source of truth, with no second copy of personal data to protect (Data Privacy, Reliability). Module boundaries stay intact (AD-3).
+- **Trade-off:** The indicators are recalculated on every request. With aggregate queries this takes under one second for 5,000 employees (NFR-PERF-04); if the data grows further, monthly snapshots could be stored (a pipe-and-filter job, as planned for 3.2.3) without changing the API.
+
+### AD-16: Indicator formulas as pure functions
+- **Decision:** The formulas (headcount on a day, rolling turnover, absenteeism of a person-month, status against a target) live in `analytics/dashboard/kpis.py` and do not touch the database; the service only gathers data and applies the scope and privacy rules. This mirrors the payroll calculator.
+- **Rationale:** Every definition can be tested with a few hand-made records and explained in one place to HR and the Data Protection Officer (Testability, Modifiability).
+- **Trade-off:** The service must turn the other modules' data into the simple inputs the functions expect.
+
+### AD-17: Privacy by aggregation and scope in the analytics service
+- **Decision:** The service decides the scope from the user's roles: HR and executives see the company or a department, a manager only their reporting tree. Labor costs and revenue are shown only to HR and executives. Absence, pay, overtime and performance figures of a group smaller than `min_group_size` (default 5) are replaced by "hidden"; the response never contains a name.
+- **Rationale:** Aggregated figures of a very small group would reveal one person's sick days or salary (NFR-PRV-08). Like AD-14, rules in the service cannot be skipped by a new page or an external client (Data Privacy, Security).
+- **Trade-off:** Small departments see fewer figures; the threshold is configurable (NFR-MOD-03).
+
+### AD-18: Explainable statistical forecasting instead of machine learning (3.2.2)
+- **Decision:** Workforce forecasts use transparent models in `analytics/planning/forecast.py`, pure functions like the dashboard formulas (AD-16): a stock-flow model for the supply (monthly attrition measured in the history, signed hires, known leavers) with a Poisson range, a demand derived from the business objectives (revenue growth ÷ productivity change) or the plan's department targets, a hiring plan that fills the gap, availability by calendar month for capacity, and costs from approved payroll with seasonal bonuses and planned raises. Small departments' attrition is pulled toward the company rate (credibility weighting). The exit forecast is checked against the past (a backtest of the previous year).
+- **Rationale:** Executives and HR must understand and defend a staffing or budget decision; every number can be traced to one rule and one measured input (Testability, Usability). A company of a few hundred people has too little history to train a reliable model, and the method works from the first year of data.
+- **Trade-off:** The models do not learn interactions (e.g. attrition rising with overtime). Machine learning comes with 3.2.3 (attrition prediction); its predicted exits can later replace the attrition rate without changing the API.
+
+### AD-19: Plans are stored, forecasts are not (3.2.2)
+- **Decision:** `analytics.planning` owns the workforce plans (the business objectives with a draft → approved → archived life cycle; one approved plan at a time, approved only by an executive and then locked). The forecast is calculated from live data on every request, like the dashboard (AD-15), for the approved plan, any draft or the historical trend.
+- **Rationale:** Objectives are decisions that need an owner, an approval and an audit trail (Security, Accountability); forecasts are results that must always reflect the latest hire, exit or payroll run (Reliability). Drafts can be compared with the approved plan before an executive approves them.
+- **Trade-off:** Old forecasts cannot be re-read as they were; the CSV export (audited) keeps a copy when one is needed.
+
+### AD-20: Attrition prediction as a pipe-and-filter batch job with an explainable model (3.2.3)
+- **Decision:** `analytics.attrition` trains its model in a batch job, `pipeline.run`, made of filters: *extract* (bulk service calls, read-only) → *anonymize* (pseudonyms, protected attributes dropped) → *facts* (monthly numbers) → *person-months* (training table) → *train* → *validate* → *score*. The model is a logistic regression on person-months (a discrete-time survival model) with standardized, winsorized features and an L2 penalty, written as pure functions in `model.py` and `features.py` (like AD-16, AD-18). It is validated by cross-validation grouped by person, against a department-rate baseline, and by a backtest on the last months. Unlike the dashboard and the forecast, the result is **stored**: the run with its coefficients and quality figures, and the risk of every current employee with the contribution of each factor. The service saves a run in one transaction; the newest run is active.
+- **Rationale:** Learning from all employees and a year of history takes too long to repeat on every page load, and a risk must stay the same while HR and managers discuss it; stored runs also allow comparing a person's risk with the previous run and checking later who actually left (Performance, Reliability). The person-month design uses every month of every employee, including people who joined or left during the year, so a company of a few hundred people has enough examples. A linear model can be explained factor by factor to HR, managers and the Data Protection Officer, and every prediction splits into additive contributions (Usability, Testability). The pipeline's filters can be replaced one by one, e.g. a gradient-boosting model in *train*, without changing the API (Modifiability).
+- **Trade-off:** Scores are as old as the last run (a stale model is flagged after `retrain_days`); interactions between factors are only learned if they are added as features. The model run is pure Python: about 5 s for 5,000 employees (NFR-PERF-06), which is fine for a job but not for a request.
+
+### AD-21: Individual risk scores are sensitive personal data with human oversight (3.2.3)
+- **Decision:** The attrition service extends the analytics privacy rules (AD-17): aggregates as on the dashboard, but individual risks only for HR and the direct manager (without pay values), never for the person themself, colleagues or executives. Age, gender, names and department never enter the model; the *anonymize* filter removes them before features are built. Views and exports are audited; only the active and the previous run keep personal scores (data minimization). The system suggests retention actions from the main factors, but every action is planned, completed and recorded by a person; nothing is decided automatically, and employees are never told their score.
+- **Rationale:** A predicted resignation could harm a person if it were visible to the wrong people or used for decisions about them (KVKK / GDPR, stakeholder 9). Leaving out protected attributes and the department keeps the model from explaining risk with who someone is instead of what can be changed (Data Privacy, Security).
+- **Trade-off:** The model cannot use some predictive information, and executives see risk only in aggregate.
+
+### AD-22: Skills intelligence calculated live from the shared catalog with an explainable readiness score (3.2.4)
+- **Decision:** `analytics.skills` reads the competency catalog, the required levels of every position and the assessed levels of every person through new bulk functions of `talent.competencies` (`all_required_levels`, `all_employee_levels`, `assessed_on`), open trainings and their participants through `talent.learning.program_facts`, and computes everything on each request with pure functions in `analytics/skills/matching.py`, like the dashboard (AD-15, AD-16). A person's fit to a role is the *readiness* of the talent module (the share of the required levels held, AD-12), so the career page, the skills page and the matching agree. Gaps, coverage, experts, bench strength, the gap levels a training closes and the progress of targets are each one rule. Matching does not propose moves to a lower grade.
+- **Rationale:** Levels change whenever a manager assesses someone or a training is completed; reading them live keeps one source of truth with no copy of personal data (Reliability, Data Privacy). A transparent score lets HR explain to an employee and a manager why a role fits and what is missing, which an embedding or a learned ranking could not (Usability, Testability). A company of a few hundred people has no history of "successful moves" to learn from.
+- **Trade-off:** The score weighs every required competency equally and ignores experience in the role; levels have no history, so skill gaps have no trend yet. Module 4 can register a learned matcher later behind the same functions, like the screener (AD-13).
+
+### AD-23: Skill targets and role suggestions are stored decisions; matches are suggestions under human oversight (3.2.4)
+- **Decision:** `analytics.skills` owns two tables: *skill targets* (future demand for a competency, set by HR or an executive, audited) and *role suggestions* (HR or the direct manager pointed an employee to a role). Everything else is calculated. The privacy rules of AD-17 and AD-21 apply: aggregates for HR, executives and managers with small groups hidden; names only for HR and direct managers; an attrition risk level next to a name only for HR; views of names and exports audited. A suggestion notifies the employee through the event bus (`role.suggested`); the employee decides whether to apply through the internal job posting (AD-11).
+- **Rationale:** A target is a decision with an owner and a due date, like a workforce plan (AD-19); recording suggestions prevents repeated nudges and leaves an audit trail (Accountability, Security). Keeping the decision with people avoids automated decisions about careers (KVKK / GDPR, stakeholder 9) while still turning the analysis into action (Usability).
+- **Trade-off:** Suggestions have no status (accepted or declined); the outcome is visible only through the recruitment pipeline.
+
+### AD-24: Scenario simulation reuses the forecast's measurement and models as pure functions (3.2.5)
+- **Decision:** `analytics.scenarios` does not have its own forecasting logic. `planning.measure` (extracted from the forecast) measures the history once per request for every department; the scenario service turns every department into a *unit* and every change into a *lever*, and `analytics/scenarios/simulation.py` projects the baseline and the scenario with the same stock-flow model as the forecast, as pure functions like AD-16 and AD-18. A department has *work* (the headcount the objectives require, less what a reduction removes, plus what moves in) and *capacity* (the work plus extra hires): missing capacity is work left undone (revenue at risk) and overtime, extra capacity relieves overtime. Behavioural effects come from the active attrition model (3.2.3): its view (`attrition.model_view`) rates the scored people again with changed overtime, pay against peers and time since the last raise, and the department's exit rate changes by the voluntary share of exits × the change of their risk. Trainings and hires into a role change skill coverage through `skills.what_if` (3.2.4). Each change is also simulated on its own, and the sensitivity check repeats the projection with other assumptions. Nothing is stored (AD-15, AD-19).
+- **Rationale:** With no changes a scenario equals the forecast with the plan (tested), so every difference is the effect of a decision, not of a second model (Reliability, Testability). Each business rule is one line HR and executives can check by hand; the ranges of the sensitivity check show how much the verdict depends on assumptions the history cannot measure (Usability). The modules stay decoupled: scenarios use only service functions of planning, attrition and skills (AD-3), and a better attrition or skills model improves scenarios without changing them (Modifiability). A request takes well under a second for a few hundred people and about one second for 5,000 (NFR-PERF-08).
+- **Trade-off:** Effects are the model's associations, not proven causes (a raise resets "years since the last raise", its size is not learned); revenue does not grow with extra people beyond the objectives; layoffs affect average people, not named ones.
+
+### AD-25: Scenarios are stored proposals with an executive decision under human oversight (3.2.5)
+- **Decision:** `analytics.scenarios` owns two tables: *scenarios* (name, purpose, the plan they start from, overrides, status draft → submitted → accepted or rejected, the decision and its reason) and their *changes*. Submitting locks a scenario; only an executive decides (`require_role(Role.EXECUTIVE)`), with a reason for a rejection. The events `scenario.submitted` and `scenario.decided` notify the executives, HR and the author. An accepted scenario becomes a draft workforce plan through `planning.create_plan` (department targets = the headcounts the scenario reaches), so the forecast follows the decision once an executive approves that plan (AD-19). Results show only aggregates; pay adjustments and model effects are computed per person inside the service and leave it only as sums of groups, with small groups hidden (AD-17, AD-21).
+- **Rationale:** A restructuring or a compensation change is a decision with an owner, a reason and an audit trail, like a workforce plan (Accountability, Security). Keeping individual pay gaps and risks inside the service lets HR simulate pay equity and retention without exposing anyone (Data Privacy, NFR-PRV-11). The system recommends and warns; people decide, and no record changes until a plan is approved and carried out (KVKK / GDPR, stakeholder 9).
+- **Trade-off:** An accepted scenario changes nothing by itself: HR must turn it into a plan and an executive must approve that plan, one extra step.
+
 ---
 
 ## 3. Module Views
@@ -130,6 +185,7 @@ graph TD
     PLT --> P1[auth] & P2[users] & P3[audit] & P4[notifications] & P5[events]
     CORE --> C1[employees] & C2[organization] & C3[attendance] & C4[payroll] & C5[ess]
     TAL --> T0[competencies] & T1[recruitment] & T2[onboarding] & T3[performance] & T4[learning] & T5[career]
+    ANL --> A1[dashboard] & A2[business] & A3[planning] & A4[attrition] & A5[skills] & A6[scenarios]
 ```
 
 | Module | Responsibility |
@@ -151,6 +207,17 @@ The `talent` module (Module 2) is divided into six sub-modules:
 | `talent.performance` | Review cycles, goals, appraisals, 360° feedback, continuous feedback | 2.2.3 | FR-TAL-09…12 |
 | `talent.learning` | Training programs, enrollments, skill gaps, recommendations | 2.2.4 | FR-TAL-14, 15 |
 | `talent.career` | Career paths, potential, 9-box grid, critical positions, successors | 2.2.5 | FR-TAL-16…18 |
+
+The `analytics` module (Module 3) has six sub-modules for features 3.2.1 to 3.2.5:
+
+| Sub-module | Responsibility | Feature | Requirements |
+|---|---|---|---|
+| `analytics.dashboard` | HR dashboard: scope and privacy rules (`service.py`), indicator formulas (`kpis.py`), CSV export; owns no tables (AD-15) | 3.2.1 | FR-ANL-01…06, 08 |
+| `analytics.business` | Monthly business figures (revenue) entered by executives and HR, for productivity and the revenue forecast | 3.2.1, 3.2.2, 3.2.5 | FR-ANL-07 |
+| `analytics.planning` | Workforce plans (business objectives, approval) and the workforce forecast: models (`forecast.py`), measurement and recommendations (`service.py`), CSV export (AD-18, AD-19) | 3.2.2 | FR-ANL-09…14 |
+| `analytics.attrition` | Attrition prediction: the pipeline (`pipeline.py`), features (`features.py`) and model (`model.py`) as pure functions; model runs, risk scores and retention actions; scope and privacy rules (`service.py`) (AD-20, AD-21) | 3.2.3 | FR-ANL-15…20 |
+| `analytics.skills` | Skills and talent intelligence: coverage, gaps, bench strength, matching and development as pure functions (`matching.py`); skill targets and role suggestions; scope and privacy rules (`service.py`) (AD-22, AD-23) | 3.2.4 | FR-ANL-21…26 |
+| `analytics.scenarios` | Scenario analysis and decision support: scenarios and their changes with the executive's decision; the simulation as pure functions (`simulation.py`); business impact, behavioural effects, each change alone, sensitivity, alerts and comparison (`service.py`) (AD-24, AD-25) | 3.2.5 | FR-ANL-27…32 |
 
 ### 3.2 Uses Style
 
@@ -191,6 +258,82 @@ graph LR
     PERF -. service .-> EMP
     LRN -. "service (qualifications)" .-> EMP
     CAR -. service .-> ORG
+```
+
+The analytics dashboard uses the other modules only through these service functions (AD-3, AD-15). Functions marked *new* were added for Module 3; they return plain records without names or contact data.
+
+```mermaid
+graph LR
+    DASH[analytics.dashboard] --> BUS[analytics.business]
+    DASH -. "workforce (new), viewer_record" .-> EMP[core_hr.employees]
+    DASH -. "list_departments, list_positions, headcount_report" .-> ORG[core_hr.organization]
+    DASH -. "monthly_totals (new), arrangements_by_employee" .-> ATT[core_hr.attendance]
+    DASH -. "approved_between (new)" .-> LEV[core_hr.leave]
+    DASH -. "approved_costs (new)" .-> PAY[core_hr.payroll]
+    DASH -. "application_facts, requisition_facts (new)" .-> REC[talent.recruitment]
+    DASH -. "latest_ratings, current_goal_progress (new)" .-> PERF[talent.performance]
+    DASH -. succession_coverage .-> CAR[talent.career]
+```
+
+Workforce planning (3.2.2) reuses the same bulk functions and the dashboard's pure helpers (`kpis.Timeline`, `kpis.absence`, `kpis.subtree`); it adds no new function to other modules.
+
+```mermaid
+graph LR
+    PLAN[analytics.planning] --> BUS[analytics.business]
+    PLAN --> KPI["analytics.dashboard (kpis only)"]
+    PLAN -. "workforce (incl. signed hires and known leavers)" .-> EMP[core_hr.employees]
+    PLAN -. "list_departments, list_positions, headcount_report" .-> ORG[core_hr.organization]
+    PLAN -. monthly_totals .-> ATT[core_hr.attendance]
+    PLAN -. approved_between .-> LEV[core_hr.leave]
+    PLAN -. approved_costs .-> PAY[core_hr.payroll]
+    PLAN -. "application_facts, requisition_facts" .-> REC[talent.recruitment]
+    PLAN -. "publishes workforce_plan.approved" .-> EVT[platform.events]
+```
+
+Attrition prediction (3.2.3) adds three bulk functions to other modules, all without names or salaries: `employees.career_moves` (days of raises and job changes), `employees.directory` (name and job of people the viewer may see) and `performance.rating_history` (every final rating with the day it became known).
+
+```mermaid
+graph LR
+    ATT[analytics.attrition] --> KPI["analytics.dashboard (kpis only)"]
+    ATT -. "workforce, career_moves (new), directory (new), viewer_record, direct_reports" .-> EMP[core_hr.employees]
+    ATT -. "list_departments, get_department" .-> ORG[core_hr.organization]
+    ATT -. monthly_totals .-> ATD[core_hr.attendance]
+    ATT -. approved_between .-> LEV[core_hr.leave]
+    ATT -. approved_costs .-> PAY[core_hr.payroll]
+    ATT -. "rating_history (new), latest_ratings" .-> PERF[talent.performance]
+    ATT -. succession_coverage .-> CAR[talent.career]
+    ATT -. "publishes attrition_model.trained, retention_action.planned" .-> EVT[platform.events]
+
+Skills intelligence (3.2.4) adds bulk functions to `talent.competencies` (`all_required_levels`, `assessed_on`) and `talent.learning` (`program_facts`), and one to `analytics.attrition` (`current_levels`, the risk level of each person in the active run). The attrition model does not depend on skills, so there is no cycle.
+
+```mermaid
+graph LR
+    SK[analytics.skills] --> KPI["analytics.dashboard (kpis only)"]
+    SK --> ATR["analytics.attrition (current_levels, new)"]
+    SK -. "names, all_required_levels (new), all_employee_levels, assessed_on (new), required_levels, employee_levels" .-> COMP[talent.competencies]
+    SK -. "program_facts (new)" .-> LRN[talent.learning]
+    SK -. "latest_ratings" .-> PERF[talent.performance]
+    SK -. "potential_ratings, list_paths, succession_coverage" .-> CAR[talent.career]
+    SK -. "requisition_facts, open_internal_posting_for" .-> REC[talent.recruitment]
+    SK -. "workforce, directory, viewer_record, direct_reports" .-> EMP[core_hr.employees]
+    SK -. "list_departments, list_positions, position_out" .-> ORG[core_hr.organization]
+    SK -. "publishes role.suggested" .-> EVT[platform.events]
+```
+
+Scenario analysis (3.2.5) uses the other analytics sub-modules only through their services: `planning` gives the measured history and the projection of every department (`measure`, `choose_plan`, new) and creates the plan of an accepted scenario (`create_plan`); `attrition` gives the active model with the feature values of the scored people (`model_view`, new); `skills` answers what trainings and hires do to skill coverage (`what_if`, new) and where scarce experts work (`scarce_experts`, new). Pay comes from `payroll.approved_costs` and is used for sums only.
+
+```mermaid
+graph LR
+    SC[analytics.scenarios] --> PLAN["analytics.planning (measure, choose_plan, create_plan, list_plans)"]
+    SC --> ATR["analytics.attrition (model_view, new)"]
+    SC --> SKL["analytics.skills (what_if, scarce_experts, new)"]
+    SC --> KPI["analytics.dashboard (kpis only)"]
+    SC --> FC["analytics.planning.forecast (pure functions)"]
+    SC -. "approved_costs" .-> PAY[core_hr.payroll]
+    SC -. "list_departments, list_positions" .-> ORG[core_hr.organization]
+    SC -. "names" .-> COMP[talent.competencies]
+    SC -. "publishes scenario.submitted, scenario.decided" .-> EVT[platform.events]
+```
 ```
 
 ### 3.3 Layered Style
@@ -601,6 +744,159 @@ erDiagram
     }
 ```
 
+### 3.8 Data Model of Module 3
+
+Analytics owns the business figures and the workforce plans; all other figures are read live from Core HR and talent (AD-15, AD-19).
+
+```mermaid
+erDiagram
+    business_figures {
+        int year
+        int month
+        decimal revenue
+        string note
+        string updated_by_name
+    }
+    workforce_plans ||--o{ workforce_plan_targets : "department targets"
+    departments ||--o{ workforce_plan_targets : ""
+    workforce_plans {
+        string name
+        string status "draft, approved, archived"
+        int horizon_months
+        float revenue_growth_pct
+        float productivity_change_pct
+        float salary_increase_pct
+        int salary_increase_month
+        string note
+        string created_by_name
+        string approved_by_name
+        datetime approved_at
+    }
+    workforce_plan_targets {
+        int plan_id
+        int department_id
+        int headcount
+    }
+```
+
+`(year, month)` is unique: one figure per month, which can be corrected later. Revenue is company-wide, so revenue-based indicators exist only for the whole company. Plan names are unique, at most one plan is approved, and a department has at most one target per plan.
+
+Attrition prediction (3.2.3) stores its model runs, the scores of the active and the previous run, and retention actions (AD-20, AD-21):
+
+```mermaid
+erDiagram
+    attrition_model_runs ||--o{ attrition_scores : "risk per person"
+    employees ||--o{ attrition_scores : ""
+    employees ||--o{ retention_actions : ""
+    attrition_model_runs {
+        string status "active, archived"
+        date as_of
+        string training_start
+        string training_end
+        int horizon_months
+        int rows "person-months"
+        int exits "voluntary"
+        float intercept
+        text coefficients "JSON: key, coefficient, mean, std"
+        float auc
+        float baseline_auc
+        text calibration "JSON"
+        text holdout "JSON: backtest"
+        bool scores_deleted
+        string trained_by_name
+    }
+    attrition_scores {
+        int run_id
+        int employee_id
+        int department_id
+        float probability "within the horizon"
+        string level "low, medium, high"
+        text factors "JSON: value and contribution per feature"
+    }
+    retention_actions {
+        int employee_id
+        string action_type
+        date due_date
+        string status "planned, done, cancelled"
+        float risk "when planned"
+        string note
+        string outcome
+        string created_by_name
+    }
+```
+
+`(run_id, employee_id)` is unique. A run is saved with all its scores in one transaction (NFR-REL-04); scores of runs older than the previous one are deleted, the run's figures stay (NFR-PRV-09).
+
+Skills intelligence (3.2.4) stores only decisions (AD-22, AD-23); levels and requirements stay in `talent.competencies`:
+
+```mermaid
+erDiagram
+    competencies ||--o{ skill_targets : "demand"
+    departments |o--o{ skill_targets : "optional scope"
+    employees ||--o{ role_suggestions : ""
+    positions ||--o{ role_suggestions : ""
+    skill_targets {
+        int competency_id
+        int level "minimum level that counts"
+        int people_needed
+        date due_date
+        int department_id "null: whole company"
+        string note
+        string created_by_name
+    }
+    role_suggestions {
+        int employee_id
+        int position_id
+        int readiness "when suggested"
+        string note
+        string created_by_name
+    }
+```
+
+`(competency_id, level, department_id)` identifies a target. Progress is calculated live: people at the level, people in a training that reaches it (requested or approved), people one level away.
+
+Scenario analysis (3.2.5) stores the proposals and their decisions (AD-25); the simulated impact is calculated on every request (AD-24):
+
+```mermaid
+erDiagram
+    workforce_scenarios ||--o{ workforce_scenario_changes : "has"
+    workforce_plans |o--o{ workforce_scenarios : "starts from (null: approved)"
+    workforce_plans |o--o| workforce_scenarios : "result plan"
+    departments |o--o{ workforce_scenario_changes : "department, target"
+    positions |o--o{ workforce_scenario_changes : "role of hires"
+    competencies |o--o{ workforce_scenario_changes : "training"
+    workforce_scenarios {
+        string name UK
+        text description
+        string status "draft, submitted, accepted, rejected"
+        int plan_id "null: the approved plan"
+        int horizon_months
+        float revenue_growth_pct "null: the plan's"
+        float salary_increase_pct "null: the plan's"
+        string created_by_name
+        datetime submitted_at
+        string decided_by_name
+        text decision_note
+        int result_plan_id
+    }
+    workforce_scenario_changes {
+        int scenario_id
+        int position "order"
+        string kind "hire, reduce, freeze, transfer, raise, pay_equity, bonus, retention, training"
+        int department_id "null: whole company"
+        int target_department_id
+        int position_id
+        int competency_id
+        int people
+        float percent
+        float amount
+        int level
+        string mode "attrition, layoff"
+        string start_month
+        string end_month
+    }
+```
+
 ---
 
 ## 4. Component & Connector Views
@@ -664,6 +960,12 @@ graph LR
 | `feedback.given` | talent | notifications (the employee who received continuous feedback) |
 | `enrollment.requested` | talent | notifications (the employee's manager) |
 | `enrollment.decided` | talent | notifications (the employee) |
+| `workforce_plan.approved` | analytics | notifications (HR and the other executives) |
+| `attrition_model.trained` | analytics | notifications (managers whose direct reports newly reached a high risk; the other HR users) |
+| `retention_action.planned` | analytics | notifications (the manager when HR planned it; HR when a manager did) |
+| `role.suggested` | analytics | notifications (the employee; their manager when HR suggested it) |
+| `scenario.submitted` | analytics | notifications (the executives, except the one who submitted) |
+| `scenario.decided` | analytics | notifications (HR and the author of the scenario) |
 
 ### 4.3 Shared-Data Style
 
@@ -671,7 +973,25 @@ All modules store their data in a single database, which acts as the single sour
 
 ### 4.4 Pipe-and-Filter Style
 
-*Planned for Module 3: the attrition prediction pipeline (extract → anonymize → build features → train / predict).*
+The attrition model (3.2.3, AD-20) is trained by a batch job built as a pipeline. Each filter is a function with plain data in and out; only *extract* touches the database, and only to read. The job runs when HR starts it (and in the demo seed); its result is stored by the service in one transaction.
+
+```mermaid
+graph LR
+    DB[(Core HR and Talent<br/>services)] --> X[extract<br/>bulk reads]
+    X --> A[anonymize<br/>pseudonyms, no age,<br/>gender or names]
+    A --> F[facts<br/>monthly overtime, absence,<br/>pay vs peers, moves, ratings,<br/>team exits]
+    F --> P[person-months<br/>features of the 1st day,<br/>voluntary exit in the month]
+    P --> T[train<br/>L2 logistic regression]
+    T --> V[validate<br/>grouped CV, baseline,<br/>backtest]
+    V --> S[score<br/>risk and contributions<br/>of current employees]
+    S --> ST[(attrition_model_runs,<br/>attrition_scores)]
+```
+
+The workforce forecast (3.2.2) is a pipeline of filters inside one request: *gather* (bulk service calls) → *measure* (attrition, hiring pace, lead time, availability, pay per head per department) → *project supply* → *derive demand* (objectives or targets) → *plan hires* → *capacity and costs* → *aggregate* for the scope → *protect* small groups → *recommend*. Each filter is a pure function or a small step of the service, so the attrition model of 3.2.3 can replace the attrition filter later.
+
+Skills intelligence (3.2.4) is the same kind of request pipeline: *gather* (bulk reads of the catalog, levels, requirements, trainings and risk levels) → *scope* → *fit* every person to their role → *aggregate* per competency and department → *protect* small groups → *match* people with roles → *recommend* development → *compare* with the skill targets.
+
+The HR dashboard (3.2.1) already follows the same idea inside one request: *gather* (bulk service calls) → *scope* (company, department or reporting tree) → *aggregate* (per month and department) → *protect* (hide small groups) → *compare* (targets and alerts).
 
 ### 4.5 Hiring Flow (Module 2)
 
@@ -699,6 +1019,158 @@ sequenceDiagram
     EMP->>DB: commit (everything above together)
     REC->>BUS: publish candidate.hired
     API-->>R: 201 Created (employee id)
+```
+
+### 4.6 HR Dashboard Request (Module 3)
+
+How the dashboard is calculated for one request (FR-ANL-01…08, AD-15…17). It only reads, so nothing is locked or written, except the audit entry of a CSV export.
+
+```mermaid
+sequenceDiagram
+    actor U as HR / executive / manager
+    participant API as analytics router
+    participant DSH as dashboard service
+    participant CORE as core_hr services
+    participant TAL as talent services
+    participant BUSF as analytics.business
+    participant K as kpis (pure functions)
+
+    U->>API: GET /api/analytics/dashboard?department_id&months
+    API->>DSH: dashboard(user, department, months)
+    DSH->>CORE: workforce, departments, positions, headcount report
+    DSH->>DSH: scope from roles (company, department or reporting tree)
+    DSH->>CORE: attendance totals per month (summed in SQL), approved leave, approved payroll costs
+    DSH->>TAL: application and requisition facts, ratings, goal progress, succession
+    DSH->>BUSF: revenue by month (HR and executives, whole company)
+    DSH->>K: headcount, turnover, absence, rates, status vs targets
+    DSH->>DSH: hide figures of groups under min_group_size (NFR-PRV-08)
+    API-->>U: 200 dashboard JSON (aggregates only)
+```
+
+### 4.7 Workforce Forecast Request (Module 3)
+
+How a forecast is calculated (FR-ANL-10…14, AD-18, AD-19). Like the dashboard it only reads; approving a plan is a separate, audited write that notifies HR through the event bus.
+
+```mermaid
+sequenceDiagram
+    actor U as HR / executive
+    participant API as planning router
+    participant SVC as planning service
+    participant CORE as core_hr services
+    participant TAL as recruitment service
+    participant BUSF as analytics.business
+    participant F as forecast (pure functions)
+
+    U->>API: GET /api/analytics/forecast?plan_id&department_id&horizon
+    API->>SVC: forecast(user, department, plan, horizon)
+    SVC->>SVC: plan: chosen, approved or historical trend
+    SVC->>CORE: workforce (with signed hires and known leavers), departments, positions, seats
+    SVC->>BUSF: revenue by month (history)
+    SVC->>F: attrition per department (shrunk to the company rate), demand, supply, plan
+    SVC->>CORE: approved leave, attendance totals, approved payroll costs
+    SVC->>F: availability by calendar month, overtime FTE, cost per head, raises, revenue forecast
+    SVC->>TAL: application and requisition facts (lead time, open seats)
+    SVC->>SVC: aggregate for the scope, hide pay of groups under min_group_size, recommendations, backtest
+    API-->>U: 200 forecast JSON (aggregates only)
+```
+
+### 4.8 Attrition Model Run and Risk Review (Module 3)
+
+How HR trains a model and a manager acts on a risk (FR-ANL-15…20, AD-20, AD-21).
+
+```mermaid
+sequenceDiagram
+    actor HR
+    actor M as Manager
+    participant API as attrition router
+    participant SVC as attrition service
+    participant PIPE as pipeline (filters)
+    participant CORE as core_hr / talent services
+    participant BUS as Event Bus
+    participant DB as Database
+
+    HR->>API: POST /api/analytics/attrition/models
+    API->>SVC: train(actor)
+    SVC->>PIPE: run(as_of = today)
+    PIPE->>CORE: workforce, attendance totals, leave, payroll costs, career moves, ratings
+    PIPE->>PIPE: anonymize → facts → person-months → train → validate → score
+    PIPE-->>SVC: model, quality figures, scores (or "not enough history": nothing saved)
+    SVC->>DB: new active run + scores, previous run archived, older scores deleted
+    SVC->>BUS: publish attrition_model.trained
+    BUS->>DB: notify managers with newly high-risk reports
+    SVC->>DB: commit (all together)
+    M->>API: GET /api/analytics/attrition/people (direct reports only, audited)
+    M->>API: GET /api/analytics/attrition/people/{id} (factors, suggestions, audited)
+    M->>API: POST /api/analytics/attrition/actions
+    SVC->>BUS: publish retention_action.planned → HR notified
+
+### 4.9 Skills Overview and Role Suggestion (Module 3)
+
+How the skills view is calculated and how a match turns into a suggestion (FR-ANL-21…26, AD-22, AD-23).
+
+```mermaid
+sequenceDiagram
+    actor HR
+    actor E as Employee
+    participant API as skills router
+    participant SVC as skills service
+    participant M as matching (pure functions)
+    participant TAL as talent services
+    participant ATR as analytics.attrition
+    participant BUS as Event Bus
+    participant DB as Database
+
+    HR->>API: GET /api/analytics/skills?department_id
+    API->>SVC: overview(user, department)
+    SVC->>TAL: catalog, required levels of positions, assessed levels, open trainings and participants
+    SVC->>ATR: current risk levels (active run)
+    SVC->>M: fit per person, coverage per competency and department, bench, training impact, targets
+    SVC->>SVC: scope, hide groups under min_group_size, alerts and recommendations
+    API-->>HR: 200 aggregates only
+    HR->>API: GET /api/analytics/skills/roles/{position}/matches (audited)
+    HR->>API: POST /api/analytics/skills/suggestions
+    SVC->>DB: role_suggestions + audit entry
+    SVC->>BUS: publish role.suggested
+    BUS->>DB: notify the employee (and the manager)
+    E->>E: decides whether to apply to the internal job
+```
+```
+
+### 4.10 Scenario Simulation and Decision (Module 3)
+
+How a scenario is simulated and decided (FR-ANL-27…32, AD-24, AD-25).
+
+```mermaid
+sequenceDiagram
+    actor HR
+    actor X as Executive
+    participant API as scenarios router
+    participant SVC as scenarios service
+    participant PL as analytics.planning
+    participant SIM as simulation (pure functions)
+    participant ATR as analytics.attrition
+    participant SK as analytics.skills
+    participant BUS as Event Bus
+    participant DB as Database
+
+    HR->>API: POST /api/analytics/scenarios/simulate (or GET /{id}/result)
+    API->>SVC: simulate(spec)
+    SVC->>PL: measure(plan, horizon): history and projection of every department
+    SVC->>SIM: run(units, world) → baseline; run(..., levers) → first projection
+    SVC->>ATR: model_view(): active model and feature values (sums only)
+    SVC->>SIM: group_factor per department → exit-rate factors; run(..., effects) → scenario
+    SVC->>SK: what_if(trainings, hires), scarce_experts()
+    SVC->>SIM: each change alone, sensitivity runs
+    SVC->>SVC: net impact, alerts, hide groups under min_group_size
+    API-->>HR: 200 aggregates only
+    HR->>API: POST /api/analytics/scenarios/{id}/submit
+    SVC->>DB: status submitted + audit entry
+    SVC->>BUS: publish scenario.submitted → notify the executives
+    X->>API: POST /api/analytics/scenarios/{id}/decide {accept, note}
+    SVC->>DB: status accepted / rejected + audit entry
+    SVC->>BUS: publish scenario.decided → notify HR and the author
+    HR->>API: POST /api/analytics/scenarios/{id}/plan
+    SVC->>PL: create_plan(draft with the scenario's department targets)
 ```
 
 ---
@@ -732,7 +1204,7 @@ hrm/
 │   ├── app/              # back-end source code, one package per module
 │   ├── tests/            # automated tests, named after requirement IDs
 │   ├── config.yaml       # business rules and settings
-│   ├── seed.py           # generates demo data
+│   ├── seed*.py          # generate demo data (Core HR, talent, analytics)
 │   ├── pyproject.toml    # Python dependencies, managed with uv
 │   ├── uv.lock           # exact, locked dependency versions
 │   └── requirements.txt  # the same locked versions, for installing with pip
@@ -777,3 +1249,14 @@ Dependencies are managed with **uv**. The lock file guarantees that every develo
 | Shared competency catalog (AD-12) | Modifiability |
 | Replaceable screening strategy (AD-13) | Modifiability, Testability |
 | Pipeline state machine and service-layer privacy rules (AD-14) | Reliability, Security, Data Privacy |
+| Analytics reads live data through services, aggregates in SQL (AD-15) | Performance, Reliability, Data Privacy |
+| Indicator formulas as pure functions (AD-16) | Testability, Modifiability |
+| Privacy by aggregation and role-based scope (AD-17) | Data Privacy, Security |
+| Explainable statistical forecasting as pure functions (AD-18) | Testability, Usability, Modifiability |
+| Plans stored with approval, forecasts calculated live (AD-19) | Reliability, Security |
+| Attrition model as a pipe-and-filter batch job with stored runs (AD-20) | Performance, Reliability, Modifiability, Testability |
+| Individual risks for HR and direct managers only, protected attributes excluded, human oversight (AD-21) | Data Privacy, Security |
+| Skills intelligence calculated live with an explainable readiness score (AD-22) | Testability, Usability, Reliability |
+| Skill targets and role suggestions stored; names for HR and direct managers only; suggestions decided by people (AD-23) | Data Privacy, Security, Usability |
+| Scenario simulation on the forecast's measurement and models, as pure functions (AD-24) | Reliability, Testability, Modifiability, Usability |
+| Scenarios as stored proposals decided by an executive; aggregates only (AD-25) | Security, Data Privacy, Usability |

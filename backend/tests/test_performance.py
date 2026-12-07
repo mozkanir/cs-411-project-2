@@ -1,8 +1,9 @@
-"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02).
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-08).
 
 The company is built once for this module with the seed generator: 5,000 employees
-with contracts, salary components, leave and a month of attendance (about 100,000
-check-ins). Skip these slower tests with:  uv run pytest -m "not perf"
+with contracts, salary components, leave, a month of attendance (about 100,000
+check-ins), two years of turnover and recruitment history and business figures.
+Skip these slower tests with:  uv run pytest -m "not perf"
 """
 
 import time
@@ -32,7 +33,7 @@ def company(tmp_path_factory):
     app = create_app(settings=settings, engine=engine)
     with TestClient(app) as client:
         with app.state.database.session_factory() as db:
-            result = populate(db, EMPLOYEES, payroll=False, settings=settings,
+            result = populate(db, EMPLOYEES, payroll=False, settings=settings, history_months=1,
                               password_hash=hash_password(DEMO_PASSWORD, rounds=4))
         yield client, settings, result
     engine.dispose()
@@ -51,7 +52,7 @@ def timed(call):
 
 def test_nfr_perf_01_employee_list_and_search_within_one_second(company):
     client, _settings, result = company
-    assert result.employees == EMPLOYEES
+    assert result.employees == EMPLOYEES + result.analytics["signed_hires"]  # + people starting next month
     login(client, "hr")
 
     departments = client.get("/api/departments").json()
@@ -66,7 +67,7 @@ def test_nfr_perf_01_employee_list_and_search_within_one_second(company):
         response, seconds = timed(lambda p=params: client.get("/api/employees", params=p))
         assert response.status_code == 200, name
         assert seconds < 1.0, f"{name} took {seconds:.2f}s"
-    assert client.get("/api/employees", params={"size": 1}).json()["total"] == EMPLOYEES
+    assert client.get("/api/employees", params={"size": 1}).json()["total"] == result.employees
 
 
 def test_nfr_perf_02_payroll_run_within_thirty_seconds(company):
@@ -82,3 +83,100 @@ def test_nfr_perf_02_payroll_run_within_thirty_seconds(company):
 
     _response, approve_seconds = timed(lambda: client.post(f"/api/payroll/runs/{run['id']}/approve"))
     assert approve_seconds < 30, f"approval took {approve_seconds:.1f}s"
+
+
+def test_nfr_perf_04_hr_dashboard_within_two_seconds(company):
+    client, _settings, result = company
+    login(client, "hr")
+    departments = client.get("/api/departments").json()
+    checks = {
+        "whole company": {},
+        "one department": {"department_id": departments[3]["id"]},
+        "24 months": {"months": 24},
+    }
+    for name, params in checks.items():
+        response, seconds = timed(lambda p=params: client.get("/api/analytics/dashboard", params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+    login(client, "manager")
+    response, seconds = timed(lambda: client.get("/api/analytics/dashboard"))
+    assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
+    assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
+
+
+def test_nfr_perf_05_workforce_forecast_within_two_seconds(company):
+    client, _settings, _result = company
+    login(client, "executive")
+    departments = client.get("/api/departments").json()
+    checks = {
+        "whole company, approved plan": {},
+        "one department": {"department_id": departments[3]["id"]},
+        "24-month horizon": {"horizon": 24},
+        "historical trend": {"trend": True},
+    }
+    for name, params in checks.items():
+        response, seconds = timed(lambda p=params: client.get("/api/analytics/forecast", params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+
+
+def test_nfr_perf_06_attrition_model_run_and_risk_pages(company):
+    client, _settings, _result = company
+    login(client, "hr")
+    response, seconds = timed(lambda: client.post("/api/analytics/attrition/models"))
+    assert response.status_code == 201, response.text
+    run = response.json()
+    assert run["rows"] > 40_000 and run["scored"] > 3500  # a year of person-months
+    assert seconds < 60, f"the model run took {seconds:.1f}s"
+    departments = client.get("/api/departments").json()
+    checks = {
+        "overview, whole company": ("/api/analytics/attrition", {}),
+        "overview, one department": ("/api/analytics/attrition", {"department_id": departments[3]["id"]}),
+        "people at high risk": ("/api/analytics/attrition/people", {"level": "high"}),
+        "people, last page": ("/api/analytics/attrition/people", {"page": 40, "size": 100}),
+    }
+    for name, (url, params) in checks.items():
+        response, seconds = timed(lambda u=url, p=params: client.get(u, params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+    login(client, "manager")
+    response, seconds = timed(lambda: client.get("/api/analytics/attrition"))
+    assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
+    assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
+
+
+def test_nfr_perf_07_skills_intelligence_within_two_seconds(company):
+    client, _settings, _result = company
+    login(client, "hr")
+    departments = client.get("/api/departments").json()
+    roles = client.get("/api/analytics/skills/roles").json()
+    assert roles, "the seeded company has open roles"
+    checks = {
+        "overview, whole company": ("/api/analytics/skills", {}),
+        "overview, one department": ("/api/analytics/skills", {"department_id": departments[3]["id"]}),
+        "bench of all roles": ("/api/analytics/skills/roles", {"only": "all"}),
+        "matches for a role": (f"/api/analytics/skills/roles/{roles[0]['position_id']}/matches", {}),
+    }
+    for name, (url, params) in checks.items():
+        response, seconds = timed(lambda u=url, p=params: client.get(u, params=p))
+        assert response.status_code == 200, name
+        assert seconds < 2.0, f"{name} took {seconds:.2f}s"
+    login(client, "manager")
+    response, seconds = timed(lambda: client.get("/api/analytics/skills"))
+    assert response.status_code == 200 and response.json()["scope"]["manager_scope"]
+    assert seconds < 2.0, f"a manager's organization took {seconds:.2f}s"
+
+
+def test_nfr_perf_08_scenario_simulation_and_comparison_within_three_seconds(company):
+    client, _settings, _result = company
+    login(client, "hr")
+    scenarios = client.get("/api/analytics/scenarios").json()
+    assert len(scenarios) == 4, "the seeded company has four scenarios"
+    for s in scenarios:
+        response, seconds = timed(lambda i=s["id"]: client.get(f"/api/analytics/scenarios/{i}/result"))
+        assert response.status_code == 200, s["name"]
+        assert seconds < 3.0, f"{s['name']} took {seconds:.2f}s"
+    response, seconds = timed(lambda: client.get("/api/analytics/scenarios/compare",
+                                                 params={"ids": [s["id"] for s in scenarios]}))
+    assert response.status_code == 200 and len(response.json()["rows"]) == 5
+    assert seconds < 3.0, f"comparing four scenarios took {seconds:.2f}s"

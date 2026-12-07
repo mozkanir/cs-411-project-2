@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skills intelligence · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .filters select.input { width: auto; min-width: 220px; }
+    .scope-note { font-size: 12.5px; color: var(--ink-3); }
+    .scope-note b { color: var(--ink-2); font-weight: 600; }
+    .data-card { margin-bottom: 14px; padding: 18px 22px; display: flex; flex-direction: row; gap: 12px 20px; align-items: center; }
+    @media (max-width: 760px) { .data-card { flex-wrap: wrap; } }
+    .data-card .grow { flex: 1; min-width: 260px; }
+    .data-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .data-card p { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+    .data-card .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .alerts { margin-bottom: 14px; padding: 18px 22px; }
+    .alert-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .alert-row:first-of-type { border-top: 0; }
+    .alert-row .grow { flex: 1; }
+    .section-tabs { margin: 6px 0 14px; overflow-x: auto; max-width: 100%; }
+    .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .chart-title h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .chart-title span { font-size: 12px; color: var(--ink-3); }
+    .definition { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
+    .privacy { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; color: var(--ink-2); background: var(--blue-soft); border-radius: var(--r-md); padding: 10px 14px; margin: 14px 18px 0; }
+    /* Heatmap: one sequential hue (blue, light → dark) for the share of people below the required level. */
+    .heat-wrap { overflow-x: auto; }
+    .heat { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+    .heat th { font-weight: 600; color: var(--ink-2); text-align: left; padding: 4px 6px; white-space: nowrap; }
+    .heat thead th { height: 118px; vertical-align: bottom; padding: 0 0 6px; }
+    .heat thead th > div { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 112px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; }
+    .heat thead th button { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+    .heat thead th button:hover { color: var(--ink); }
+    .heat tbody th { position: sticky; left: 0; background: var(--surface); min-width: 150px; }
+    .heat tbody th.d1 { padding-left: 18px; } .heat tbody th.d2 { padding-left: 30px; }
+    .heat tbody th small { color: var(--ink-3); font-weight: 500; margin-left: 4px; }
+    .heat td { width: 46px; min-width: 46px; height: 32px; text-align: center; border-radius: 4px; font-variant-numeric: tabular-nums; font-weight: 600; cursor: pointer; }
+    .heat td.none { background: transparent; cursor: default; }
+    .heat td.hidden { background: repeating-linear-gradient(45deg, #f1f2f5, #f1f2f5 4px, #e6e8ec 4px, #e6e8ec 6px); color: var(--ink-3); cursor: default; font-weight: 500; }
+    .heat td:not(.none):not(.hidden):hover { outline: 2px solid var(--ink); outline-offset: -1px; }
+    .heat-legend { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; margin-top: 10px; }
+    .heat-legend i { width: 26px; height: 12px; border-radius: 3px; display: inline-block; }
+    .heat-legend span { margin: 0 8px 0 2px; }
+    .table .clickable { cursor: pointer; }
+    .dept-table td.indent-1 { padding-left: 34px; } .dept-table td.indent-2 { padding-left: 50px; }
+    .flag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #b8501f; }
+    .hidden-cell { color: var(--ink-3); font-size: 12px; }
+    .meter { height: 8px; border-radius: 99px; background: var(--bg); overflow: hidden; min-width: 70px; }
+    .meter i { display: block; height: 100%; border-radius: 99px; background: var(--blue); }
+    .fitbar { display: flex; align-items: center; gap: 8px; min-width: 130px; }
+    .fitbar .meter { flex: 1; }
+    .fitbar b { font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+    .band-ready_now { background: var(--green) !important; } .band-ready_soon { background: var(--blue) !important; } .band-develop { background: var(--orange) !important; }
+    .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+    .tag.star { background: #fff5d6; color: #8a6200; }
+    .tag.crit { background: var(--red-soft); color: #c4343a; }
+    .tag.path { background: var(--green-soft); color: #0f7a4f; }
+    .tag.blue { background: var(--blue-soft); color: var(--blue); }
+    .gap-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 320px; }
+    .gap-chips .chip { font-size: 11.5px; }
+    .role-list { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-height: 330px; overflow-y: auto; padding: 2px; }
+    .role-item { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); text-align: left; font: inherit; cursor: pointer; width: 100%; }
+    .role-item:hover { border-color: var(--line-2); }
+    .role-item.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+    .role-item .grow { flex: 1; min-width: 0; }
+    .role-item small { display: block; color: var(--ink-3); font-size: 12px; }
+    .bench { display: flex; gap: 4px; font-size: 12px; white-space: nowrap; }
+    .bench span { padding: 2px 7px; border-radius: 99px; font-weight: 700; }
+    .rec { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .rec:first-of-type { border-top: 0; }
+    .rec .grow { flex: 1; }
+    .rec small { display: block; color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+    .rec .kind { min-width: 98px; }
+    .target { padding: 14px 0; border-top: 1px solid var(--line); }
+    .target:first-of-type { border-top: 0; }
+    .target-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .target-head .grow { flex: 1; min-width: 200px; }
+    .target-head small { display: block; color: var(--ink-3); font-size: 12px; }
+    .progress { position: relative; height: 12px; border-radius: 99px; background: var(--bg); overflow: hidden; margin: 10px 0 6px; display: flex; gap: 2px; }
+    .progress i { display: block; height: 100%; }
+    .progress i.have { background: var(--blue); }
+    .progress i.training { background: repeating-linear-gradient(135deg, #84b9f3, #84b9f3 4px, #b6d5f8 4px, #b6d5f8 7px); }
+    .progress-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
+    .progress-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+    .person-head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+    .person-head .big { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+    .person-head .grow { flex: 1; }
+    .line-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+    .line-row:first-of-type { border-top: 0; }
+    .line-row .grow { flex: 1; min-width: 180px; }
+    .line-row small { display: block; color: var(--ink-3); font-size: 12px; }
+    .dist { display: grid; grid-template-columns: 96px 1fr 40px; gap: 8px; align-items: center; font-size: 12.5px; padding: 3px 0; }
+    .dist .track { height: 12px; display: flex; gap: 2px; }
+    .dist .track i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+  </style>
+</head>
+<body data-page="skills-intel" data-roles="hr,executive,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="skillsIntelPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">People analytics</div><h1>Skills &amp; talent intelligence</h1></div>
+      <div class="actions">
+        <button class="btn light" x-show="d?.scope.can_manage_targets" @click="openTarget()">New skill target</button>
+        <a class="btn" x-show="canExport" :href="csvUrl" download>Export CSV</a>
+      </div>
+    </div>
+
+    <div class="filters">
+      <select class="input" x-model="departmentId" @change="load()" aria-label="Department">
+        <option value="" x-text="isManagerOnly ? 'Your organization' : 'Whole company'"></option>
+        <template x-for="dep in departments" :key="dep.id">
+          <option :value="dep.id" :selected="String(dep.id) === departmentId" x-text="' '.repeat(dep.depth) + dep.name"></option>
+        </template>
+      </select>
+      <span class="scope-note" x-show="d">
+        <b x-text="d?.scope.label"></b> · <span x-text="`${d?.scope.employees} people`"></span>
+        · levels from 1 Beginner to 5 Expert, against the levels each role requires
+      </span>
+    </div>
+
+    <div class="card empty" x-show="error" x-text="error"></div>
+
+    <template x-if="d">
+      <div :class="loading && 'refetching'">
+        <!-- What the figures rest on -->
+        <article class="card data-card rise">
+          <div class="grow">
+            <h3 x-text="`Based on the assessed skills of ${d.data.assessed} of ${d.data.people} people`"></h3>
+            <p x-text="`${d.data.competencies} competencies in the catalog · required levels for ${d.data.positions_with_requirements} positions · latest assessment ${fmt.date(d.data.last_assessed)}. Readiness = share of the required levels a person holds, the same formula as the career and skills pages.`"></p>
+            <div class="chips">
+              <span class="chip blue" x-text="`${num.format(d.data.assessed_rate, '%')} assessed`"></span>
+              <span class="chip orange" x-show="d.data.stale" x-text="`${d.data.stale} older than ${d.data.stale_months} months`"></span>
+              <span class="chip orange" x-show="d.data.people - d.data.assessed" x-text="`${d.data.people - d.data.assessed} not assessed yet`"></span>
+              <span class="chip" :class="d.risk_model && 'green'" x-text="d.risk_model ? 'Attrition risks from the active model (3.2.3)' : 'No attrition model: experts at risk unknown'"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- KPI row -->
+        <section class="kpi-row">
+          <template x-for="k in d.kpis" :key="k.key">
+            <article class="card kpi rise">
+              <div class="kpi-head"><span x-text="k.label"></span>
+                <span class="status-chip" x-show="k.status && !k.suppressed" :class="k.status"
+                      x-text="statusText(k)"></span></div>
+              <template x-if="!k.suppressed && k.value !== null">
+                <div>
+                  <div class="kpi-value"><span x-text="Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: 1 })"></span><small x-text="k.unit === '%' ? '%' : ''"></small></div>
+                  <div class="kpi-note" x-text="k.note || ''"></div>
+                </div>
+              </template>
+              <div class="kpi-hidden" x-show="k.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+              <div class="kpi-hidden" x-show="!k.suppressed && k.value === null" x-text="k.note || 'No data'"></div>
+            </article>
+          </template>
+        </section>
+
+        <!-- Needs attention -->
+        <article class="card alerts rise" x-show="d.alerts.length">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 x-text="`Needs attention (${d.alerts.length})`"></h3>
+            <button class="link-btn" x-show="d.alerts.length > 6" @click="allAlerts = !allAlerts" x-text="allAlerts ? 'Show fewer' : 'Show all'"></button>
+          </div>
+          <template x-for="(a, i) in (allAlerts ? d.alerts : d.alerts.slice(0, 6))" :key="i">
+            <div class="alert-row">
+              <span class="status-chip" :class="a.level" x-text="{ critical: '▲▲ Act now', warning: '▲ Watch', info: 'ⓘ Note' }[a.level]"></span>
+              <span class="grow" x-text="a.message"></span>
+              <button class="link-btn" x-show="a.department_id" @click="drill(a.department_id)">Open department</button>
+              <button class="link-btn" x-show="!a.department_id && competencyOf(a)" @click="openCompetency(competencyOf(a))">Open skill</button>
+              <button class="link-btn" x-show="a.indicator === 'Skill target'" @click="show('targets')">Show targets</button>
+            </div>
+          </template>
+        </article>
+
+        <div class="seg-tabs section-tabs" id="tabs">
+          <template x-for="t in tabs()" :key="t.key">
+            <button type="button" :class="tab === t.key && 'on'" @click="tab = t.key" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- ===== Skill gaps: heatmap (FR-ANL-21) ===== -->
+        <section class="bento" x-show="tab === 'gaps'">
+          <article class="card span-12">
+            <div class="chart-title"><h3>Where the skill gaps are</h3>
+              <span>department × competency · the number is the share of people who reach the level their role requires · click a cell for the skill</span></div>
+            <div class="heat-wrap">
+              <table class="heat" aria-label="Coverage of required competency levels by department">
+                <thead><tr><th></th>
+                  <template x-for="c in d.heatmap.columns" :key="c.competency_id">
+                    <th :title="`${c.name} · ${c.category}`"><div><button type="button" @click="openCompetency(c.competency_id)" x-text="c.name"></button></div></th>
+                  </template></tr></thead>
+                <tbody>
+                  <template x-for="r in d.heatmap.rows" :key="r.department_id">
+                    <tr>
+                      <th :class="`d${Math.min(r.depth, 2)}`"><span x-text="r.name"></span><small x-text="r.people"></small></th>
+                      <template x-for="(cell, i) in r.cells" :key="i">
+                        <td :class="cell === null ? 'none' : cell.suppressed ? 'hidden' : ''" :style="cellStyle(cell)"
+                            :title="cellTitle(r, i, cell)" @click="cell && !cell.suppressed && openCompetency(d.heatmap.columns[i].competency_id)"
+                            x-text="cell === null ? '' : cell.suppressed ? '–' : Math.round(cell.coverage)"></td>
+                      </template>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <div class="heat-legend" aria-label="Legend">
+              <b style="margin-right:6px">Below the required level:</b>
+              <template x-for="s in HEAT_STEPS" :key="s.label"><span style="display:inline-flex;align-items:center;gap:4px;margin:0 6px 0 0"><i :style="`background:${s.color}`"></i><span style="margin:0" x-text="s.label"></span></span></template>
+              <span style="display:inline-flex;align-items:center;gap:4px"><i style="background: repeating-linear-gradient(45deg, #f1f2f5, #f1f2f5 4px, #e6e8ec 4px, #e6e8ec 6px)"></i>hidden: fewer than <span x-text="d.scope.min_group_size" style="margin:0"></span> people</span>
+            </div>
+            <p class="definition">Empty: nobody in the department needs the competency. The Competencies and Departments tabs show every figure as a table.</p>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Largest gaps</h3><span>missing levels, added up · click for the skill</span></div>
+            <div class="hbars">
+              <template x-for="r in d.competencies.filter((x) => x.gap_levels).slice(0, 8)" :key="r.competency_id">
+                <div class="hbar clickable" @click="openCompetency(r.competency_id)" style="cursor:pointer"><span x-text="r.name"></span>
+                  <span class="track"><i :style="`width:${100 * r.gap_levels / maxGap()}%`"></i></span><b x-text="r.gap_levels"></b></div>
+              </template>
+            </div>
+            <div class="kpi-hidden" x-show="!d.competencies.some((x) => x.gap_levels)">No gaps in this scope.</div>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Fully skilled for their role</h3><span>share of people who meet every requirement · click to drill down</span></div>
+            <div class="hbars">
+              <template x-for="r in shownDepartments()" :key="r.department_id">
+                <div class="hbar" @click="drill(r.department_id)" style="cursor:pointer" :title="`${r.name}: role readiness ${r.readiness} %, ${r.gap_people} people with gaps`">
+                  <span x-text="r.name"></span><span class="track"><i :style="`width:${r.fully_ready || 0}%`"></i></span><b x-text="num.format(r.fully_ready, '%')"></b></div>
+              </template>
+            </div>
+            <p class="definition" x-text="`Role readiness (the share of the required levels held) averages ${d.kpis[0].value ?? '—'} %; the Departments tab has both figures.`"></p>
+          </article>
+        </section>
+
+        <!-- ===== Competencies (FR-ANL-21, FR-ANL-22) ===== -->
+        <section class="card flush" x-show="tab === 'competencies'">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Competency</th><th class="right">Needed by</th><th class="right">Coverage</th><th class="right">Missing levels</th>
+                <th class="right">Average · required</th><th class="right">Experts</th><th class="right">At risk</th><th>Trainings</th><th>Signals</th></tr></thead>
+              <tbody>
+                <template x-for="r in d.competencies" :key="r.competency_id">
+                  <tr class="clickable" @click="openCompetency(r.competency_id)" title="Open the competency">
+                    <td><b x-text="r.name" style="font-weight:600"></b><small style="display:block;color:var(--ink-3)" x-text="r.category"></small></td>
+                    <td class="right num" x-text="r.needed"></td>
+                    <td class="right num"><span :class="r.flags.includes('shortage') && 'flag'" x-text="r.suppressed ? 'hidden' : r.coverage === null ? '—' : `${r.flags.includes('shortage') ? '▲ ' : ''}${r.coverage} %`"></span></td>
+                    <td class="right num" x-text="r.gap_levels ?? '—'"></td>
+                    <td class="right num" x-text="r.average === null ? '—' : `${r.average} · ${r.required_average}`"></td>
+                    <td class="right num"><span :class="r.flags.includes('thin_bench') && 'flag'" x-text="r.experts ?? '—'"></span></td>
+                    <td class="right num" x-text="r.experts_at_risk ?? '—'"></td>
+                    <td><span x-text="r.trainings.length ? r.trainings.join(', ') : 'none'" :class="!r.trainings.length && 'muted'"></span>
+                      <small style="display:block;color:var(--ink-3)" x-show="r.in_training" x-text="`${r.in_training} with a gap enrolled`"></small></td>
+                    <td><div class="tags"><template x-for="f in r.flags" :key="f"><span class="tag" :class="['experts_at_risk', 'target_behind'].includes(f) ? 'crit' : ''" x-text="FLAG_LABELS[f]"></span></template></div></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="definition" style="padding:0 18px 16px" x-text="`Coverage: people who reach the level their role requires ÷ people whose role requires it (▲ under ${skillsCfg.shortage} %). Experts: level 4 or 5; a thin bench has fewer than 2. At risk: experts of scarce skills with a high attrition risk in the active model.`"></p>
+        </section>
+
+        <!-- ===== Departments ===== -->
+        <section class="card flush" x-show="tab === 'departments'">
+          <div class="table-wrap">
+            <table class="table dept-table">
+              <thead><tr><th>Department</th><th class="right">People</th><th class="right">Assessed</th><th class="right">Role readiness</th>
+                <th class="right">Fully skilled</th><th class="right">With gaps</th><th class="right">Missing levels</th><th>Largest gap</th></tr></thead>
+              <tbody>
+                <template x-for="r in d.departments" :key="r.department_id">
+                  <tr class="clickable" @click="drill(r.department_id)" title="Show this department">
+                    <td :class="`indent-${Math.min(r.depth, 2)}`"><b x-text="r.name"></b>
+                      <div class="hidden-cell" x-show="r.suppressed" x-text="`fewer than ${d.scope.min_group_size} assessed people: hidden`"></div></td>
+                    <td class="right num" x-text="r.people"></td>
+                    <td class="right num" x-text="r.assessed"></td>
+                    <td class="right num"><span :class="r.flags.length && 'flag'" x-text="r.readiness === null ? '—' : `${r.flags.length ? '▲ ' : ''}${r.readiness} %`"></span></td>
+                    <td class="right num" x-text="num.format(r.fully_ready, '%')"></td>
+                    <td class="right num" x-text="r.gap_people ?? '—'"></td>
+                    <td class="right num" x-text="r.gap_levels ?? '—'"></td>
+                    <td x-text="r.top_gap || '—'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ===== Roles and matching (FR-ANL-23) ===== -->
+        <section class="bento" x-show="tab === 'roles'">
+          <article class="card span-12" x-show="d.scope.can_see_roles">
+            <div class="chart-title"><h3>Internal bench</h3>
+              <select class="input" style="width:auto; padding:6px 10px; font-size:12.5px" x-model="roleFilter" @change="loadRoles()">
+                <option value="open">Open, requested and critical</option><option value="all">All roles</option></select></div>
+            <p class="definition" style="margin:0 0 10px" x-text="`People in the company who already have ${skillsCfg.readyNow} % (ready now) or ${skillsCfg.readySoon} % (ready soon) of a role's required levels.`"></p>
+            <div class="role-list">
+              <template x-for="b in roles" :key="b.position_id">
+                <button type="button" class="role-item" :class="positionId === b.position_id && 'on'" @click="selectRole(b.position_id)">
+                  <div class="grow"><b x-text="b.title"></b><small x-text="b.department_name + (b.grade ? ` · ${b.grade}` : '')"></small>
+                    <div class="tags">
+                      <span class="tag crit" x-show="b.without_ready_successor">Critical · no ready successor</span>
+                      <span class="tag" x-show="b.critical && !b.without_ready_successor">Critical</span>
+                      <span class="tag blue" x-show="b.requisition_seats" x-text="`${b.requisition_seats} requested`"></span>
+                      <span class="tag" x-show="b.vacant && !b.requisition_seats" x-text="`${b.vacant} open seat${b.vacant > 1 ? 's' : ''}`"></span>
+                      <span class="tag path" x-show="b.internal_posting_id">Internal job open</span>
+                    </div></div>
+                  <div class="bench" :title="`${b.ready_now} ready now, ${b.ready_soon} ready soon, of ${b.candidates}`">
+                    <span style="background:var(--green-soft);color:#0f7a4f" x-text="b.ready_now"></span>
+                    <span style="background:var(--blue-soft);color:var(--blue)" x-text="b.ready_soon"></span></div>
+                </button>
+              </template>
+              <div class="muted" x-show="!roles.length" style="font-size:13px">No roles here.</div>
+            </div>
+          </article>
+          <section class="card flush span-12" id="matches">
+            <div class="toolbar">
+              <select class="input" style="min-width:260px" x-model.number="positionId" @change="loadMatches()" aria-label="Role">
+                <option :value="0">Choose a role…</option>
+                <template x-for="p in positions" :key="p.id"><option :value="p.id" :selected="p.id === positionId" x-text="`${p.title} · ${p.department_name}`"></option></template>
+              </select>
+              <span class="scope-note" x-show="matchData" x-text="matchData && `${matchData.scope_label} · ${matchData.total} could move into it · best ${matchData.items.length} shown`"></span>
+            </div>
+            <template x-if="matchData">
+              <div>
+                <div style="padding:12px 18px 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:12.5px">
+                  <b>Requires:</b>
+                  <template x-for="r in matchData.requirements" :key="r.competency_id"><span class="chip" x-text="`${r.name} ${r.level}`"></span></template>
+                  <span class="chip green" x-text="`${matchData.role.ready_now} ready now`"></span>
+                  <span class="chip blue" x-text="`${matchData.role.ready_soon} ready soon`"></span>
+                  <a class="chip" style="text-decoration:none" x-show="matchData.role.internal_posting_id" href="/recruitment.html">Internal job open ↗</a>
+                </div>
+                <p class="privacy">ⓘ <span>Visible to HR and, for their direct reports, to managers. A match is a suggestion: the employee decides whether to apply. Every view is logged.</span></p>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead><tr><th>Person</th><th>Readiness</th><th>Gaps</th><th>Signals</th><th></th></tr></thead>
+                    <tbody>
+                      <template x-for="m in matchData.items" :key="m.employee_id">
+                        <tr>
+                          <td><div class="person">
+                            <span class="avatar sm" :style="{ background: fmt.tint(m.full_name) }" x-text="fmt.initials(m.full_name)"></span>
+                            <div><b x-text="m.full_name"></b><small x-text="`${m.position_title} · ${m.department_name}`"></small></div></div></td>
+                          <td><div class="fitbar"><span class="meter"><i :class="`band-${m.band}`" :style="`width:${m.readiness}%`"></i></span><b x-text="`${m.readiness} %`"></b></div>
+                            <small style="color:var(--ink-3)" x-text="BAND_LABELS[m.band]"></small></td>
+                          <td><div class="gap-chips"><template x-for="g in m.gaps" :key="g.competency_id"><span class="chip orange" x-text="`${g.name} ${g.current} → ${g.required}`"></span></template>
+                            <span class="muted" x-show="!m.gaps.length" style="font-size:12px">none</span></div>
+                            <small style="display:block;color:var(--ink-3);margin-top:4px" x-show="m.trainings.length" x-text="`Trainings: ${m.trainings.join(', ')}`"></small></td>
+                          <td><div class="tags">
+                            <span class="tag star" x-show="m.rating >= 4" x-text="`★ Rating ${m.rating}`"></span>
+                            <span class="tag" x-show="m.rating && m.rating < 4" x-text="`Rating ${m.rating}`"></span>
+                            <span class="tag blue" x-show="m.potential" x-text="`${m.potential} potential`"></span>
+                            <span class="tag path" x-show="m.on_path">Next career step</span>
+                            <span class="tag" x-show="m.successor" x-text="`Successor, ${m.successor}`"></span>
+                            <span class="tag crit" x-show="m.risk === 'high'">High attrition risk</span>
+                            <span class="tag" x-show="m.suggested_on" x-text="`Suggested ${fmt.date(m.suggested_on)}`"></span>
+                          </div></td>
+                          <td class="right" style="white-space:nowrap">
+                            <button class="btn sm light" @click="openPerson(m.employee_id)">Profile</button>
+                            <button class="btn sm" x-show="!m.suggested_on" @click="openSuggest(m)">Suggest</button></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                  <div class="empty" x-show="!matchData.items.length">Nobody in your view could move into this role.</div>
+                </div>
+              </div>
+            </template>
+            <div class="empty" x-show="!matchData"><b>Choose a role</b><span x-text="d.scope.can_see_roles ? 'Pick one from the bench above or from the list.' : 'See which of your direct reports already have the skills a role requires.'"></span></div>
+          </section>
+          <article class="card span-12" x-show="suggestions.length">
+            <div class="chart-title"><h3>Role suggestions</h3><span>made by HR and managers · the employee was notified</span></div>
+            <template x-for="s in suggestions" :key="s.id">
+              <div class="line-row"><div class="grow"><b x-text="`${s.position_title} for ${s.employee_name}`"></b>
+                <small x-text="`${s.readiness} % ready · by ${s.created_by_name} on ${fmt.date(s.created_at)}${s.note ? ' · ' + s.note : ''}`"></small></div>
+                <button class="btn sm light" @click="openPerson(s.employee_id)">Profile</button></div>
+            </template>
+          </article>
+        </section>
+
+        <!-- ===== Development (FR-ANL-22) ===== -->
+        <section class="bento" x-show="tab === 'development'">
+          <article class="card span-7">
+            <div class="chart-title"><h3>Recommended actions</h3><span>ranked by what they close</span></div>
+            <template x-for="(r, i) in d.recommendations" :key="i">
+              <div class="rec">
+                <span class="kind"><span class="chip" :class="REC_CHIP[r.kind]" x-text="REC_LABELS[r.kind]"></span></span>
+                <div class="grow"><b x-text="r.title"></b><small x-text="r.text"></small></div>
+                <button class="link-btn" x-show="r.competency_id" @click="openCompetency(r.competency_id)">Skill</button>
+                <button class="link-btn" x-show="r.position_id" @click="tab = 'roles'; selectRole(r.position_id)">Matches</button>
+                <a class="link-btn" x-show="['training', 'new_program'].includes(r.kind)" href="/learning.html" style="text-decoration:none">Learning</a>
+              </div>
+            </template>
+            <div class="muted" x-show="!d.recommendations.length">Nothing to recommend in this scope.</div>
+          </article>
+          <article class="card span-5">
+            <div class="chart-title"><h3>What each open training would close</h3><span>in this scope</span></div>
+            <template x-for="t in d.trainings" :key="t.program_id">
+              <div class="line-row"><div class="grow"><b x-text="t.title"></b>
+                <small x-text="`${t.develops.join(', ')}${t.start_date ? ' · starts ' + fmt.date(t.start_date) : ''}${t.seats_left !== null ? ' · ' + t.seats_left + ' seats left' : ''}`"></small></div>
+                <div style="text-align:right"><b x-text="t.gap_levels === null ? 'hidden' : `${t.gap_levels} levels`"></b>
+                  <small x-text="t.people === null ? '' : `${t.people} people · ${t.enrolled} enrolled`"></small></div></div>
+            </template>
+            <p class="definition">A training closes the missing levels of people who need the competency in their role, never beyond the required level. Enrolled people are not counted again.</p>
+          </article>
+        </section>
+
+        <!-- ===== Strategic skill targets (FR-ANL-25) ===== -->
+        <section class="card" x-show="tab === 'targets'">
+          <div class="chart-title"><h3>Strategic skill targets</h3><span>future demand set by executives and HR · progress counts people employed today who have not resigned</span></div>
+          <template x-for="t in d.targets" :key="t.id">
+            <div class="target">
+              <div class="target-head">
+                <div class="grow"><b x-text="`${t.competency_name} level ${t.level}+ · ${t.people_needed} people`"></b>
+                  <small x-text="`${t.department_name} · due ${fmt.date(t.due_date)} · set by ${t.created_by_name}${t.note ? ' · ' + t.note : ''}`"></small></div>
+                <span class="status-chip" :class="TARGET_CHIP[t.status]" x-text="TARGET_LABELS[t.status]"></span>
+                <button class="btn sm light" x-show="t.can_edit" @click="openTarget(t)">Edit</button>
+              </div>
+              <div class="progress" :title="`${t.have} have it, ${t.in_training} in training, ${t.remaining} missing`">
+                <i class="have" :style="`width:${Math.min(100, 100 * t.have / t.people_needed)}%`"></i>
+                <i class="training" :style="`width:${Math.min(100 - Math.min(100, 100 * t.have / t.people_needed), 100 * t.in_training / t.people_needed)}%`"></i>
+              </div>
+              <div class="progress-legend">
+                <span><i style="background:var(--blue)"></i><b x-text="t.have"></b> at the level today</span>
+                <span><i style="background:#84b9f3"></i><b x-text="t.in_training"></b> in a training that reaches it</span>
+                <span x-show="t.remaining"><b x-text="t.remaining"></b> still missing · <span x-text="`${t.close} one level away`"></span></span>
+                <span x-show="t.competency_id"><button class="link-btn" @click="openCompetency(t.competency_id)">Open skill</button></span>
+              </div>
+            </div>
+          </template>
+          <div class="empty" x-show="!d.targets.length"><b>No skill targets yet</b><span x-text="d.scope.can_manage_targets ? 'Set the competencies the business will need, e.g. 15 people at Cloud & DevOps level 3 by spring.' : 'HR and executives set them.'"></span></div>
+        </section>
+      </div>
+    </template>
+
+    <!-- Competency detail -->
+    <div class="modal-backdrop fade-in" x-show="competency" x-cloak @keydown.escape.window="competency = null" @click.self="competency = null">
+      <div class="modal" style="max-width:780px; max-height:92vh; overflow-y:auto">
+        <template x-if="competency">
+          <div>
+            <h2 x-text="competency.row.name"></h2>
+            <p class="sub" x-text="`${competency.row.category} · ${d.scope.label}${competency.description ? ' · ' + competency.description : ''}`"></p>
+            <div class="figures">
+              <div><small>Coverage</small><b x-text="num.format(competency.row.coverage, '%')"></b><span x-text="`of ${competency.row.needed} who need it`"></span></div>
+              <div><small>Missing levels</small><b x-text="competency.row.gap_levels ?? '—'"></b><span x-text="`${competency.row.gap_people ?? '—'} people below`"></span></div>
+              <div><small>Experts (4+)</small><b x-text="competency.row.experts ?? '—'"></b><span x-text="competency.row.experts_at_risk === null ? 'no attrition model' : `${competency.row.experts_at_risk} at high risk`"></span></div>
+              <div><small>In training</small><b x-text="competency.row.in_training ?? '—'"></b><span x-text="`${competency.row.trainings.length} open training${competency.row.trainings.length === 1 ? '' : 's'}`"></span></div>
+            </div>
+            <div class="tags" style="margin-top:10px"><template x-for="f in competency.row.flags" :key="f"><span class="tag" :class="['experts_at_risk', 'target_behind'].includes(f) ? 'crit' : ''" x-text="FLAG_LABELS[f]"></span></template></div>
+
+            <div class="grid-2" style="gap:24px; margin-top:16px">
+              <div>
+                <h3 style="font-size:14px; margin:0 0 8px">Levels in this scope</h3>
+                <template x-if="competency.distribution">
+                  <div>
+                    <template x-for="l in [...competency.distribution].reverse()" :key="l.level">
+                      <div class="dist"><span x-text="`${l.level} · ${TALENT_LEVELS[l.level]}`"></span>
+                        <span class="track"><i :style="`width:${distWidth(l.needed)}%; background:#2370cd`"></i><i :style="`width:${distWidth(l.everyone - l.needed)}%; background:#9dc8f7`"></i></span>
+                        <b class="num" x-text="l.everyone"></b></div>
+                    </template>
+                    <div class="progress-legend" style="margin-top:6px"><span><i style="background:#2370cd"></i>role requires it</span><span><i style="background:#9dc8f7"></i>other people</span></div>
+                  </div>
+                </template>
+                <div class="kpi-hidden" x-show="!competency.distribution" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+                <h3 style="font-size:14px; margin:16px 0 6px">By department</h3>
+                <template x-for="x in competency.departments" :key="x.department_id">
+                  <div class="line-row"><div class="grow"><b x-text="x.name"></b><small x-text="x.suppressed ? 'hidden: small group' : `${x.needed} need it · ${x.experts} expert${x.experts === 1 ? '' : 's'}`"></small></div>
+                    <b class="num" x-text="x.coverage === null ? '—' : `${x.coverage} %`"></b></div>
+                </template>
+              </div>
+              <div>
+                <template x-if="competency.names_visible">
+                  <div>
+                    <h3 style="font-size:14px; margin:0 0 6px">Experts</h3>
+                    <template x-for="p in competency.experts" :key="p.employee_id">
+                      <div class="line-row"><div class="grow"><b x-text="p.full_name"></b><small x-text="`${p.position_title} · ${p.department_name}`"></small></div>
+                        <span class="tag crit" x-show="p.risk === 'high'">High attrition risk</span>
+                        <span class="chip" x-text="`Level ${p.level}`"></span>
+                        <button class="link-btn" @click="openPerson(p.employee_id)">Profile</button></div>
+                    </template>
+                    <div class="muted" x-show="!competency.experts.length" style="font-size:13px">No expert in your view.</div>
+                    <h3 style="font-size:14px; margin:16px 0 6px">Furthest below the level</h3>
+                    <template x-for="p in competency.furthest_below" :key="p.employee_id">
+                      <div class="line-row"><div class="grow"><b x-text="p.full_name"></b><small x-text="`${p.position_title} · ${p.department_name}`"></small></div>
+                        <span class="chip orange" x-text="`${p.level} → ${p.required}`"></span>
+                        <button class="link-btn" @click="openPerson(p.employee_id)">Profile</button></div>
+                    </template>
+                    <div class="muted" x-show="!competency.furthest_below.length" style="font-size:13px">Nobody below the level in your view.</div>
+                  </div>
+                </template>
+                <p class="privacy" style="margin:0" x-show="!competency.names_visible">ⓘ <span>Names are shown to HR and to managers for their direct reports. Executives see the aggregates.</span></p>
+                <h3 style="font-size:14px; margin:16px 0 6px">Trainings</h3>
+                <template x-for="t in competency.trainings" :key="t.program_id">
+                  <div class="line-row"><div class="grow"><b x-text="t.title"></b><small x-text="t.develops.join(', ')"></small></div>
+                    <small x-text="t.gap_levels === null ? '' : `closes ${t.gap_levels} levels`"></small></div>
+                </template>
+                <div class="muted" x-show="!competency.trainings.length" style="font-size:13px">No open training develops it.</div>
+              </div>
+            </div>
+            <div class="modal-foot"><button class="btn light" @click="competency = null">Close</button></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Person: readiness, strengths, matching roles, trainings -->
+    <div class="modal-backdrop fade-in" x-show="person" x-cloak @keydown.escape.window="person = null" @click.self="person = null">
+      <div class="modal" style="max-width:780px; max-height:92vh; overflow-y:auto">
+        <template x-if="person">
+          <div>
+            <div class="person-head">
+              <span class="avatar" :style="{ background: fmt.tint(person.full_name) }" x-text="fmt.initials(person.full_name)"></span>
+              <div class="grow"><h2 style="margin:0" x-text="person.full_name"></h2>
+                <div class="muted" style="font-size:13px" x-text="`${person.position_title} · ${person.department_name} · assessed ${fmt.date(person.assessed_on)}`"></div>
+                <div class="tags">
+                  <span class="tag star" x-show="person.rating >= 4" x-text="`★ Rating ${person.rating}`"></span>
+                  <span class="tag blue" x-show="person.potential" x-text="`${person.potential} potential`"></span>
+                  <span class="tag crit" x-show="person.risk === 'high'">High attrition risk</span>
+                  <template x-for="m in person.mentor_for" :key="m"><span class="tag path" x-text="`Could mentor ${m}`"></span></template>
+                </div></div>
+              <div style="text-align:right"><div class="big" x-text="`${person.current.readiness} %`"></div>
+                <span class="muted" style="font-size:12px">ready for the current role</span></div>
+            </div>
+            <div class="gap-chips" style="max-width:none" x-show="person.current.gaps.length">
+              <template x-for="g in person.current.gaps" :key="g.competency_id"><span class="chip orange" x-text="`${g.name} ${g.current} → ${g.required}`"></span></template></div>
+
+            <h3 style="font-size:14px; margin:16px 0 6px">Strengths</h3>
+            <div class="gap-chips" style="max-width:none">
+              <template x-for="s in person.strengths" :key="s.competency_id"><span class="chip green" x-text="`${s.name} ${s.level}${s.required ? ' (role: ' + s.required + ')' : ''}`"></span></template>
+              <span class="muted" x-show="!person.strengths.length" style="font-size:13px">None above the role's levels.</span></div>
+
+            <h3 style="font-size:14px; margin:16px 0 6px">Roles that fit</h3>
+            <template x-for="r in person.roles" :key="r.position_id">
+              <div class="line-row">
+                <div class="grow"><b x-text="r.title"></b><small x-text="`${r.department_name}${r.gaps.length ? ' · gaps: ' + r.gaps.map((g) => `${g.name} ${g.current}→${g.required}`).join(', ') : ' · no gaps'}`"></small>
+                  <div class="tags"><span class="tag path" x-show="r.on_path">Next career step</span><span class="tag" x-show="r.critical">Critical</span>
+                    <span class="tag blue" x-show="r.vacant" x-text="`${r.vacant} open`"></span><span class="tag path" x-show="r.internal_posting_id">Internal job open</span></div></div>
+                <div class="fitbar" style="min-width:150px"><span class="meter"><i :class="`band-${r.band}`" :style="`width:${r.readiness}%`"></i></span><b x-text="`${r.readiness} %`"></b></div>
+                <button class="btn sm light" @click="openSuggest({ employee_id: person.employee_id, full_name: person.full_name }, r)">Suggest</button>
+              </div>
+            </template>
+
+            <h3 style="font-size:14px; margin:16px 0 6px">Development</h3>
+            <template x-for="t in person.trainings" :key="t.program_id">
+              <div class="line-row"><div class="grow"><b x-text="t.title"></b><small x-text="`${t.for_role} · ${t.closes.join(', ')}${t.start_date ? ' · starts ' + fmt.date(t.start_date) : ''}`"></small></div>
+                <span class="chip" :class="t.status ? 'green' : ''" x-text="t.status ? t.status : (t.seats_left === null ? 'open' : `${t.seats_left} seats`)"></span></div>
+            </template>
+            <div class="muted" x-show="!person.trainings.length" style="font-size:13px">No open training closes these gaps.</div>
+
+            <h3 style="font-size:14px; margin:16px 0 6px" x-show="person.suggestions.length">Suggestions made</h3>
+            <template x-for="s in person.suggestions" :key="s.id">
+              <div class="line-row"><div class="grow"><b x-text="s.position_title"></b><small x-text="`${s.readiness} % · by ${s.created_by_name} on ${fmt.date(s.created_at)}${s.note ? ' · ' + s.note : ''}`"></small></div></div>
+            </template>
+            <p class="definition">Shown to HR and the direct manager. Matching uses only assessed skill levels and the role's requirements; age and gender are never used.</p>
+            <div class="modal-foot"><a class="btn light" :href="`/skills.html?employee=${person.employee_id}`">Skills page</a><button class="btn" @click="person = null">Close</button></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Suggest a role -->
+    <div class="modal-backdrop fade-in" x-show="suggesting" x-cloak @keydown.escape.window="suggesting = null" @click.self="suggesting = null">
+      <form class="modal" @submit.prevent="suggest()" novalidate>
+        <h2>Suggest a role</h2>
+        <p class="sub" x-text="suggesting && `${suggesting.position_title} for ${suggesting.full_name}. They are notified and decide whether to apply; their manager is told when HR suggests it.`"></p>
+        <div class="form-error" x-show="formError" x-text="formError"></div>
+        <div class="field"><label>Note to the employee <span class="muted">(optional)</span></label><textarea class="input" rows="3" x-model="suggestNote" placeholder="Why this role could be a good next step"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="suggesting = null">Cancel</button><button class="btn" :disabled="busy">Suggest</button></div>
+      </form>
+    </div>
+
+    <!-- Skill target form -->
+    <div class="modal-backdrop fade-in" x-show="targetForm" x-cloak @keydown.escape.window="targetForm = null" @click.self="targetForm = null">
+      <form class="modal" @submit.prevent="saveTarget()" novalidate>
+        <h2 x-text="targetForm?.id ? 'Edit skill target' : 'New skill target'"></h2>
+        <p class="sub">The competency the business will need: how many people, at which level, by when.</p>
+        <div class="form-error" x-show="formError" x-text="formError"></div>
+        <template x-if="targetForm">
+          <div>
+            <div class="field"><label>Competency</label><select class="input" x-model.number="targetForm.competency_id">
+              <template x-for="c in catalog" :key="c.id"><option :value="c.id" :selected="c.id === targetForm.competency_id" x-text="`${c.name} · ${c.category}`"></option></template></select></div>
+            <div class="grid-2">
+              <div class="field"><label>Minimum level</label><select class="input" x-model.number="targetForm.level">
+                <template x-for="l in [1, 2, 3, 4, 5]" :key="l"><option :value="l" :selected="l === targetForm.level" x-text="`${l} · ${TALENT_LEVELS[l]}`"></option></template></select></div>
+              <div class="field"><label>People needed</label><input class="input" type="number" min="1" x-model.number="targetForm.people_needed"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Due</label><input class="input" type="date" x-model="targetForm.due_date"></div>
+              <div class="field"><label>Department</label><select class="input" x-model="targetForm.department_id">
+                <option value="">Whole company</option>
+                <template x-for="dep in departments" :key="dep.id"><option :value="dep.id" :selected="String(dep.id) === String(targetForm.department_id)" x-text="' '.repeat(dep.depth) + dep.name"></option></template></select></div>
+            </div>
+            <div class="field"><label>Why</label><textarea class="input" rows="2" x-model="targetForm.note"></textarea></div>
+          </div>
+        </template>
+        <div class="modal-foot">
+          <button type="button" class="btn danger left" x-show="targetForm?.id" @click="deleteTarget()">Delete</button>
+          <button type="button" class="btn light" @click="targetForm = null">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script>
+  // Sequential blue ramp (light → dark) for the share of people below the required level.
+  const HEAT_STEPS = [
+    { max: 5, color: '#e3effd', ink: '#4a4d57', label: 'under 5 %' },
+    { max: 15, color: '#b6d5f8', ink: '#0e0f12', label: '5–15 %' },
+    { max: 25, color: '#84b9f3', ink: '#0e0f12', label: '15–25 %' },
+    { max: 40, color: '#338ced', ink: '#ffffff', label: '25–40 %' },
+    { max: 60, color: '#1b64be', ink: '#ffffff', label: '40–60 %' },
+    { max: 101, color: '#0e3d7e', ink: '#ffffff', label: '60 %+' },
+  ];
+  const TALENT_LEVELS = { 1: 'Beginner', 2: 'Basic', 3: 'Competent', 4: 'Advanced', 5: 'Expert' };
+  const FLAG_LABELS = { shortage: 'Short', thin_bench: 'Thin bench', experts_at_risk: 'Experts at risk', no_training: 'No training', target_behind: 'Target behind' };
+  const BAND_LABELS = { ready_now: 'ready now', ready_soon: 'ready soon', develop: 'needs development' };
+  const REC_LABELS = { training: 'Training', new_program: 'New program', mentoring: 'Mentoring', internal: 'Internal move', hire: 'Hire', assess: 'Assess' };
+  const REC_CHIP = { training: 'blue', new_program: 'orange', mentoring: 'green', internal: 'green', hire: 'red', assess: '' };
+  const TARGET_LABELS = { met: '✓ Met', on_track: '● On track', behind: '▲ Behind', overdue: '▲▲ Overdue' };
+  const TARGET_CHIP = { met: 'ok', on_track: 'info', behind: 'warning', overdue: 'critical' };
+
+  function skillsIntelPage() {
+    const params = new URLSearchParams(location.search);
+    return {
+      d: null, loading: false, error: null, canExport: false, isManagerOnly: false, isHR: false,
+      departments: [], departmentId: params.get('department') || '', tab: params.get('tab') || 'gaps', allAlerts: false,
+      roles: [], roleFilter: 'open', positions: [], positionId: Number(params.get('position')) || 0, matchData: null,
+      suggestions: [], catalog: [], competency: null, person: null, suggesting: null, suggestNote: '',
+      targetForm: null, formError: null, busy: false,
+      skillsCfg: { readyNow: 90, readySoon: 70, shortage: 75 },
+      async init() {
+        const user = await window.session;
+        this.canExport = user.roles.some((r) => ['hr', 'executive'].includes(r));
+        this.isManagerOnly = !this.canExport;
+        this.isHR = user.roles.includes('hr');
+        const [tree, positions] = await Promise.all([api.get('/api/departments/tree'), api.get('/api/positions')]);
+        this.departments = this.flatten(tree);
+        this.positions = positions.sort((a, b) => a.title.localeCompare(b.title));
+        this.$watch('tab', () => { this.remember(); this.loadTab(); });
+        await this.load();
+        if (params.get('person')) this.openPerson(Number(params.get('person')));
+      },
+      flatten(nodes, depth = 0) {
+        return nodes.flatMap((n) => [{ id: n.id, name: n.name, depth }, ...this.flatten(n.children || [], depth + 1)]);
+      },
+      tabs() {
+        return [{ key: 'gaps', label: 'Skill gaps' }, { key: 'competencies', label: 'Competencies' }, { key: 'departments', label: 'Departments' },
+          { key: 'roles', label: 'Roles & matching' }, { key: 'development', label: 'Development' }, { key: 'targets', label: 'Skill targets' }];
+      },
+      show(key) {
+        this.tab = key;
+        this.$nextTick(() => document.getElementById('tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      },
+      remember() {
+        const q = new URLSearchParams({ tab: this.tab });
+        if (this.departmentId) q.set('department', this.departmentId);
+        if (this.tab === 'roles' && this.positionId) q.set('position', this.positionId);
+        history.replaceState(null, '', `?${q}`);
+      },
+      query() { return this.departmentId ? { department_id: this.departmentId } : {}; },
+      get csvUrl() { return `/api/analytics/skills.csv?${new URLSearchParams(this.query())}`; },
+      async load() {
+        this.loading = true;
+        this.error = null;
+        try {
+          this.d = await api.get('/api/analytics/skills', this.query());
+          this.remember();
+          await this.loadTab();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.loading = false;
+        }
+      },
+      async loadTab() {
+        if (!this.d) return;
+        if (this.tab === 'roles') {
+          if (this.d.scope.can_see_roles && !this.roles.length) await this.loadRoles();
+          if (this.d.scope.can_see_people) this.suggestions = await api.get('/api/analytics/skills/suggestions');
+          if (this.positionId && !this.matchData) await this.loadMatches();
+        }
+      },
+      async loadRoles() {
+        try { this.roles = await api.get('/api/analytics/skills/roles', { ...this.query(), only: this.roleFilter }); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+      async selectRole(id) {
+        this.positionId = id;
+        await this.loadMatches();
+        this.$nextTick(() => document.getElementById('matches')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      },
+      async loadMatches() {
+        this.remember();
+        if (!this.positionId) { this.matchData = null; return; }
+        if (!this.d.scope.can_see_people) {
+          this.matchData = null;
+          Alpine.store('toast').show('Names are shown to HR and to managers for their direct reports');
+          return;
+        }
+        try { this.matchData = await api.get(`/api/analytics/skills/roles/${this.positionId}/matches`); }
+        catch (err) { this.matchData = null; Alpine.store('toast').error(err); }
+      },
+      drill(id) {
+        this.departmentId = String(id);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.roles = [];
+        this.load();
+      },
+      // ----- Formatting -----
+      statusText(k) {
+        if (k.key === 'readiness') return { ok: 'On target', warning: '▼ Below aim', critical: '▼▼ Far below' }[k.status];
+        if (k.key === 'targets') return { ok: 'On track', warning: '▲ Behind', critical: '▲▲ Overdue' }[k.status];
+        return { ok: 'OK', warning: '▲ Watch', critical: '▲▲ Act' }[k.status];
+      },
+      shownDepartments() { return this.d.departments.filter((r) => !r.suppressed && r.readiness !== null); },
+      maxGap() { return Math.max(...this.d.competencies.map((r) => r.gap_levels || 0), 1); },
+      step(cell) { return HEAT_STEPS.find((s) => 100 - cell.coverage < s.max); },
+      cellStyle(cell) {
+        if (!cell || cell.suppressed) return '';
+        const s = this.step(cell);
+        return `background:${s.color}; color:${s.ink}`;
+      },
+      cellTitle(row, i, cell) {
+        const c = this.d.heatmap.columns[i];
+        if (!cell) return `${row.name} · ${c.name}: not required by any role here`;
+        if (cell.suppressed) return `${row.name} · ${c.name}: ${cell.needed} people need it, hidden (small group)`;
+        return `${row.name} · ${c.name}\n${cell.met} of ${cell.needed} reach the required level (${cell.coverage} %)\n${cell.gap_levels} missing levels`;
+      },
+      competencyOf(a) {
+        const row = this.d.competencies.find((r) => a.message.startsWith(`${r.name}:`) || a.message.startsWith(`${r.name} level`));
+        return row ? row.competency_id : null;
+      },
+      distWidth(n) {
+        const max = Math.max(...this.competency.distribution.map((l) => l.everyone), 1);
+        return (100 * n) / max;
+      },
+      // ----- Detail panels -----
+      async openCompetency(id) {
+        try { this.competency = await api.get(`/api/analytics/skills/competencies/${id}`, this.query()); }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+      async openPerson(id) {
+        try { this.person = await api.get(`/api/analytics/skills/people/${id}`); this.competency = null; }
+        catch (err) { Alpine.store('toast').error(err); }
+      },
+      openSuggest(m, role = null) {
+        const position = role ? { id: role.position_id, title: role.title } : { id: this.positionId, title: this.matchData.role.title };
+        this.suggesting = { employee_id: m.employee_id, full_name: m.full_name, position_id: position.id, position_title: position.title };
+        this.suggestNote = '';
+        this.formError = null;
+      },
+      async suggest() {
+        this.busy = true;
+        this.formError = null;
+        try {
+          const s = await api.post('/api/analytics/skills/suggestions', { employee_id: this.suggesting.employee_id, position_id: this.suggesting.position_id, note: this.suggestNote || null });
+          Alpine.store('toast').show(`${s.position_title} suggested to ${s.employee_name}`);
+          this.suggesting = null;
+          if (this.person && this.person.employee_id === s.employee_id) await this.openPerson(s.employee_id);
+          if (this.matchData) await this.loadMatches();
+          if (this.d.scope.can_see_people) this.suggestions = await api.get('/api/analytics/skills/suggestions');
+        } catch (err) { this.formError = err.message; } finally { this.busy = false; }
+      },
+      // ----- Targets -----
+      async openTarget(t = null) {
+        if (!this.catalog.length) this.catalog = await api.get('/api/competencies');
+        const due = new Date(); due.setMonth(due.getMonth() + 6);
+        this.targetForm = t ? { id: t.id, competency_id: t.competency_id, level: t.level, people_needed: t.people_needed, due_date: t.due_date, department_id: t.department_id ?? '', note: t.note || '' }
+          : { competency_id: this.catalog[0]?.id, level: 3, people_needed: 10, due_date: due.toISOString().slice(0, 10), department_id: '', note: '' };
+        this.formError = null;
+      },
+      async saveTarget() {
+        this.busy = true;
+        this.formError = null;
+        const { id, ...body } = this.targetForm;
+        body.department_id = body.department_id === '' ? null : Number(body.department_id);
+        try {
+          if (id) await api.request('PUT', `/api/analytics/skills/targets/${id}`, body);
+          else await api.post('/api/analytics/skills/targets', body);
+          Alpine.store('toast').show('Skill target saved');
+          this.targetForm = null;
+          this.tab = 'targets';
+          await this.load();
+        } catch (err) { this.formError = err.message; } finally { this.busy = false; }
+      },
+      async deleteTarget() {
+        if (!confirm('Delete this skill target?')) return;
+        try {
+          await api.delete(`/api/analytics/skills/targets/${this.targetForm.id}`);
+          Alpine.store('toast').show('Skill target deleted');
+          this.targetForm = null;
+          await this.load();
+        } catch (err) { this.formError = err.message; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

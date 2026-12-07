@@ -271,3 +271,29 @@ class Interviewer(BaseModel):
     id: int
     full_name: str
     email: str
+
+
+# ---------- For Module 3 (analytics) ----------
+
+class ApplicationFact(BaseModel):
+    """Recruitment facts of one application, without the applicant's personal data."""
+
+    application_id: int
+    requisition_id: int
+    position_id: int
+    internal: bool
+    applied_at: datetime
+    stage: str
+    furthest_stage: str = Field(description="The furthest stage reached: an open stage or hired")
+    hired_at: datetime | None
+    match_score: float | None
+
+
+class RequisitionFact(BaseModel):
+    requisition_id: int
+    position_id: int
+    status: RequisitionStatus
+    seats: int
+    filled: int
+    created_at: datetime
+    decided_at: datetime | None

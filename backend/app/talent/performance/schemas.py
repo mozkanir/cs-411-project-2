@@ -218,3 +218,11 @@ class Colleague(BaseModel):
     full_name: str
     position_title: str
     department_name: str
+
+
+class RatingFact(BaseModel):
+    """A final rating and the day it became known, without names (Module 3)."""
+
+    employee_id: int
+    rating: int
+    known_from: date

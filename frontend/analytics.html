@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR dashboard · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .filters select.input { width: auto; min-width: 230px; }
+    .scope-note { font-size: 12.5px; color: var(--ink-3); }
+    .scope-note b { color: var(--ink-2); font-weight: 600; }
+    .alerts { margin-bottom: 14px; padding: 18px 22px; }
+    .alert-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .alert-row:first-of-type { border-top: 0; }
+    .alert-row .grow { flex: 1; }
+    .section-tabs { margin: 6px 0 14px; overflow-x: auto; max-width: 100%; }
+    .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+    .chart-title h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .chart-title span { font-size: 12px; color: var(--ink-3); }
+    .meter { height: 10px; border-radius: 6px; background: var(--blue-soft); overflow: hidden; margin: 8px 0 4px; }
+    .meter i { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
+    .dept-table td.indent-1 { padding-left: 34px; } .dept-table td.indent-2 { padding-left: 50px; }
+    .dept-table tr { cursor: default; }
+    .dept-table tr.clickable { cursor: pointer; }
+    .flag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #b8501f; }
+    .flag.critical { color: #c4343a; }
+    .hidden-cell { color: var(--ink-3); font-size: 12px; }
+    .definition { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
+    .figure-row { display: grid; grid-template-columns: 1fr 160px auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+    .figure-row .input { padding: 8px 10px; }
+  </style>
+</head>
+<body data-page="analytics" data-roles="hr,executive,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="analyticsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">People analytics</div><h1>HR dashboard</h1></div>
+      <div class="actions">
+        <button class="btn light" x-show="full" @click="openFigures()">Business figures</button>
+        <a class="btn" :href="csvUrl" download>Export CSV</a>
+      </div>
+    </div>
+
+    <!-- Filters: one row above everything they scope -->
+    <div class="filters">
+      <select class="input" x-show="full" x-model="departmentId" @change="load()" aria-label="Department">
+        <option value="">Whole company</option>
+        <template x-for="dep in departments" :key="dep.id">
+          <option :value="dep.id" x-text="' '.repeat(dep.depth) + dep.name"></option>
+        </template>
+      </select>
+      <div class="seg-tabs" role="group" aria-label="Period">
+        <template x-for="m in [6, 12, 24]" :key="m">
+          <button type="button" :class="months === m && 'on'" @click="months = m; load()" x-text="`${m} months`"></button>
+        </template>
+      </div>
+      <span class="scope-note" x-show="d">
+        <b x-text="d?.scope.label"></b> · <span x-text="`${d?.scope.employees} active employees`"></span>
+        · <span x-text="d && `${num.monthLong(d.period.months[0])} – ${num.monthLong(d.period.months.at(-1))}`"></span>
+        · <span x-text="d && `figures of groups under ${d.scope.min_group_size} people are hidden`"></span>
+      </span>
+    </div>
+
+    <div class="card empty" x-show="error" x-text="error"></div>
+
+    <template x-if="d">
+      <div :class="loading && 'refetching'">
+        <!-- KPI row -->
+        <section class="kpi-row">
+          <template x-for="k in d.kpis" :key="k.key">
+            <article class="card kpi rise">
+              <div class="kpi-head">
+                <span x-text="k.label"></span>
+                <span class="status-chip" :class="k.status" x-show="k.status && !k.suppressed && k.value !== null"
+                      x-text="statusText(k.status)"></span>
+              </div>
+              <template x-if="!k.suppressed && k.value !== null">
+                <div>
+                  <div class="kpi-value"><span x-text="kpiValue(k)"></span><small x-text="kpiUnit(k)"></small></div>
+                  <div class="kpi-delta" :class="delta(k).cls" x-text="delta(k).text"></div>
+                  <div class="kpi-note" x-text="kpiNote(k)"></div>
+                </div>
+              </template>
+              <div class="kpi-hidden" x-show="k.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+              <div class="kpi-hidden" x-show="!k.suppressed && k.value === null">No data for this period</div>
+              <div class="spark" x-effect="charts.spark($el, k.suppressed ? [] : k.trend)"></div>
+            </article>
+          </template>
+        </section>
+
+        <!-- Alerts -->
+        <article class="card alerts rise" x-show="d.alerts.length">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 x-text="`Needs attention (${d.alerts.length})`"></h3>
+            <button class="link-btn" x-show="d.alerts.length > 5" @click="allAlerts = !allAlerts"
+                    x-text="allAlerts ? 'Show fewer' : 'Show all'"></button>
+          </div>
+          <template x-for="(a, i) in (allAlerts ? d.alerts : d.alerts.slice(0, 5))" :key="i">
+            <div class="alert-row">
+              <span class="status-chip" :class="a.level" x-text="{ critical: '▲▲ Critical', warning: '▲ Warning', info: 'ⓘ Info' }[a.level]"></span>
+              <span class="grow" x-text="a.message"></span>
+              <button class="link-btn" x-show="a.department_id && full" @click="drill(a.department_id)">Open department</button>
+            </div>
+          </template>
+        </article>
+
+        <div class="seg-tabs section-tabs">
+          <template x-for="t in tabs" :key="t.key">
+            <button type="button" :class="tab === t.key && 'on'" @click="tab = t.key" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- ===== Workforce: headcount and turnover (FR-ANL-02, FR-ANL-03) ===== -->
+        <section class="bento" x-show="tab === 'workforce'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Headcount at month end</h3><span x-text="`${d.headcount.current} today`"></span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Headcount', values: col('headcount') }], zero: false })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Headcount today</h3></div>
+            <div class="figures">
+              <div><small>Active</small><b x-text="d.headcount.current"></b><span x-text="`of ${d.headcount.planned} planned seats`"></span></div>
+              <div><small>Vacancy rate</small><b x-text="num.format(d.headcount.vacancy_rate, '%')"></b><span x-text="`${d.headcount.vacant} open seats · target ${d.targets.vacancy_rate} %`"></span></div>
+              <div><small>Net change</small><b x-text="(d.headcount.net_change > 0 ? '+' : '') + d.headcount.net_change"></b><span x-text="`${d.headcount.hires} hires, ${d.headcount.exits} exits`"></span></div>
+              <div><small>Average tenure</small><b x-text="num.format(d.headcount.average_tenure_years, 'years', 1)"></b><span x-text="d.headcount.average_age ? `average age ${d.headcount.average_age}` : 'age hidden'"></span></div>
+            </div>
+          </article>
+          <article class="card span-8">
+            <div class="chart-title"><h3>Turnover, rolling 12 months</h3><span>exits ÷ average headcount</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Turnover', values: col('turnover_rate') }], unit: '%', target: d.targets.turnover_rate })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Hires and exits</h3><span>per month</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), series: [{ name: 'Hires', values: col('hires') }, { name: 'Exits', values: col('exits') }], height: 190 })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Why people left</h3><span x-text="`${d.turnover.exits} exits, last 12 months`"></span></div>
+            <div class="hbars"><template x-for="b in d.turnover.reasons" :key="b.label">
+              <div class="hbar"><span x-text="b.label"></span><span class="track"><i :style="bar(b.count, d.turnover.reasons)"></i></span><b x-text="b.count"></b></div></template></div>
+            <div class="empty" x-show="!d.turnover.reasons.length" style="padding:20px">Nobody left in the last 12 months</div>
+            <div class="figures" style="margin-top:14px">
+              <div><small>Retention</small><b x-text="num.format(d.turnover.retention_rate, '%')"></b><span>still here after 12 months</span></div>
+              <div><small>Early exits</small><b x-text="num.format(d.turnover.early_exit_share, '%')"></b><span>left in their first year</span></div>
+            </div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Tenure</h3><span>active employees</span></div>
+            <div class="hbars"><template x-for="b in d.headcount.by_tenure" :key="b.label">
+              <div class="hbar"><span x-text="b.label"></span><span class="track"><i :style="bar(b.count, d.headcount.by_tenure)"></i></span><b x-text="b.count"></b></div></template></div>
+            <div class="chart-title" style="margin-top:18px"><h3>Work arrangement</h3></div>
+            <div class="hbars"><template x-for="b in d.headcount.by_arrangement" :key="b.label">
+              <div class="hbar"><span x-text="b.label"></span><span class="track"><i :style="bar(b.count, d.headcount.by_arrangement)"></i></span><b x-text="b.count"></b></div></template></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Age</h3><span>active employees</span></div>
+            <div class="hbars"><template x-for="b in d.headcount.by_age" :key="b.label">
+              <div class="hbar"><span x-text="b.label"></span><span class="track"><i :style="bar(b.count, d.headcount.by_age)"></i></span><b x-text="b.count"></b></div></template></div>
+            <div class="kpi-hidden" x-show="!d.headcount.by_age.length" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+          </article>
+        </section>
+
+        <!-- ===== Absence and overtime (FR-ANL-04) ===== -->
+        <section class="bento" x-show="tab === 'absence'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Absenteeism rate</h3><span>absent days ÷ expected working days</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Absenteeism', values: col('absenteeism_rate') }], unit: '%', target: d.targets.absenteeism_rate, digits: 2 })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3 x-text="num.monthLong(d.absence.month)"></h3><span>working days</span></div>
+            <template x-if="!d.absence.suppressed">
+              <div class="figures">
+                <div><small>Expected</small><b x-text="d.absence.expected_days"></b><span>after planned leave</span></div>
+                <div><small>Sick leave</small><b x-text="d.absence.absence_leave_days"></b><span>approved absence leave</span></div>
+                <div><small>Unexcused</small><b x-text="d.absence.unexcused_days"></b><span>no check-in, no leave</span></div>
+                <div><small>Planned leave</small><b x-text="d.absence.planned_leave_days"></b><span>annual and unpaid</span></div>
+              </div>
+            </template>
+            <div class="kpi-hidden" x-show="d.absence.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+            <p class="definition">Absence counts approved leave of the absence types in the configuration (sick leave) and working days without a check-in or any leave. Months without attendance records show no rate.</p>
+          </article>
+          <article class="card span-8">
+            <div class="chart-title"><h3>Overtime per employee</h3><span>hours a month above the standard day</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Overtime per employee', values: col('overtime_per_employee') }], unit: 'h', target: d.targets.overtime_hours_per_employee })"></div>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Working time</h3><span x-text="num.monthLong(d.absence.month)"></span></div>
+            <div class="figures">
+              <div><small>Hours per day</small><b x-text="num.format(d.productivity.worked_hours_per_day, 'h', 2)"></b><span>on days present</span></div>
+              <div><small>Overtime</small><b x-text="num.format(d.absence.overtime_hours, 'h')"></b><span>in total</span></div>
+            </div>
+            <div class="chart-title" style="margin-top:16px"><h3>Hours per day</h3></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Hours per day present', values: col('worked_hours_per_day') }], unit: 'h', zero: false, height: 150, digits: 2 })"></div>
+          </article>
+        </section>
+
+        <!-- ===== Recruitment (FR-ANL-05) ===== -->
+        <section class="bento" x-show="tab === 'recruitment'">
+          <article class="card span-5">
+            <div class="chart-title"><h3>Hiring funnel</h3><span x-text="`${d.recruitment.applications} applications in the period`"></span></div>
+            <div class="hbars"><template x-for="f in d.recruitment.funnel" :key="f.stage">
+              <div class="hbar"><span x-text="f.stage"></span><span class="track"><i :style="bar(f.count, d.recruitment.funnel)"></i></span><b x-text="`${f.count} · ${num.format(f.rate, '%')}`"></b></div></template></div>
+            <p class="definition">The furthest stage each application reached, including those rejected later.</p>
+          </article>
+          <article class="card span-7">
+            <div class="chart-title"><h3>Applications per month</h3></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), series: [{ name: 'Applications', values: col('applications') }], height: 200 })"></div>
+          </article>
+          <article class="card span-12">
+            <div class="figures">
+              <div><small>Open requisitions</small><b x-text="d.recruitment.open_requisitions"></b><span x-text="`${d.recruitment.open_seats} open seats`"></span></div>
+              <div><small>Waiting for approval</small><b x-text="d.recruitment.pending_requisitions"></b><span>requisitions</span></div>
+              <div><small>Hires</small><b x-text="d.recruitment.hires"></b><span x-text="`${num.format(d.recruitment.applications_per_hire)} applications per hire`"></span></div>
+              <div><small>Time to hire</small><b x-text="num.format(d.recruitment.time_to_hire_days, 'days')"></b><span x-text="`previous period ${num.format(d.recruitment.previous_time_to_hire_days, 'days')} · target ${d.targets.time_to_hire_days}`"></span></div>
+              <div><small>Time to fill</small><b x-text="num.format(d.recruitment.time_to_fill_days, 'days')"></b><span>approval to accepted offer</span></div>
+              <div><small>Internal hires</small><b x-text="num.format(d.recruitment.internal_hire_share, '%')"></b><span>of all hires</span></div>
+              <div><small>Match score</small><b x-text="num.format(d.recruitment.hired_match_score, '%')"></b><span x-text="`hired · ${num.format(d.recruitment.average_match_score, '%')} all applicants`"></span></div>
+            </div>
+          </article>
+          <article class="card span-12">
+            <div class="chart-title"><h3>Hires through the pipeline</h3><span>accepted offers per month</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), series: [{ name: 'Hires', values: col('recruitment_hires') }], height: 170 })"></div>
+          </article>
+        </section>
+
+        <!-- ===== Costs and productivity (FR-ANL-06, FR-ANL-07) ===== -->
+        <section class="bento" x-show="tab === 'costs'">
+          <template x-if="d.labor_cost">
+            <article class="card span-8">
+              <div class="chart-title"><h3>Labor cost per month</h3><span>gross pay of approved payroll runs, TRY</span></div>
+              <div class="chart" x-show="!d.labor_cost.suppressed" x-effect="charts.columns($el, { labels: labels(), series: [{ name: 'Gross pay', values: col('labor_cost') }], unit: 'TRY' })"></div>
+              <div class="kpi-hidden" x-show="d.labor_cost.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+            </article>
+          </template>
+          <template x-if="d.labor_cost && !d.labor_cost.suppressed">
+            <article class="card span-4">
+              <div class="chart-title"><h3 x-text="d.labor_cost.month ? num.monthLong(d.labor_cost.month) : 'No approved payroll'"></h3><span>latest approved run</span></div>
+              <div class="figures">
+                <div><small>Gross pay</small><b x-text="num.format(d.labor_cost.total, 'TRY')"></b><span x-text="`previous month ${num.format(d.labor_cost.previous_total, 'TRY')}`"></span></div>
+                <div><small>Per employee</small><b x-text="num.format(d.labor_cost.per_employee, 'TRY')"></b><span>a month</span></div>
+                <div><small>Overtime pay</small><b x-text="num.format(d.labor_cost.overtime_share, '%')"></b><span>of gross pay</span></div>
+                <div><small>Bonuses</small><b x-text="num.format(d.labor_cost.bonus_share, '%')"></b><span>of gross pay</span></div>
+              </div>
+              <p class="definition" x-text="`${num.format(d.labor_cost.period_total, 'TRY')} in the selected period. Employer contributions are not included.`"></p>
+            </article>
+          </template>
+          <template x-if="d.labor_cost && d.labor_cost.by_department.length">
+            <article class="card span-6">
+              <div class="chart-title"><h3>Cost per employee by department</h3><span x-text="num.monthLong(d.labor_cost.month)"></span></div>
+              <div class="hbars"><template x-for="c in d.labor_cost.by_department" :key="c.department_id">
+                <div class="hbar"><span x-text="c.name"></span>
+                  <span class="track"><i x-show="!c.suppressed" :style="bar(c.per_employee, d.labor_cost.by_department, 'per_employee')"></i></span>
+                  <b x-text="c.suppressed ? 'hidden' : num.format(c.per_employee, 'TRY')"></b></div></template></div>
+            </article>
+          </template>
+          <article class="card span-6" x-show="d.scope.can_see_costs">
+            <div class="chart-title"><h3>Revenue per employee</h3><span>a month, TRY</span></div>
+            <template x-if="!d.productivity.company_only">
+              <div>
+                <div class="chart" x-effect="charts.line($el, { labels: labels(), series: [{ name: 'Revenue per employee', values: col('revenue_per_employee') }], unit: 'TRY', zero: false, height: 180 })"></div>
+                <div class="figures" style="margin-top:12px">
+                  <div><small>Last 12 months</small><b x-text="num.format(d.productivity.revenue_per_employee, 'TRY')"></b><span x-text="`per employee · previous ${num.format(d.productivity.previous_revenue_per_employee, 'TRY')}`"></span></div>
+                  <div><small>Labor cost ÷ revenue</small><b x-text="num.format(d.productivity.labor_cost_to_revenue, '%')"></b><span x-text="d.labor_cost?.month ? num.monthLong(d.labor_cost.month) : ''"></span></div>
+                </div>
+              </div>
+            </template>
+            <p class="muted" x-show="d.productivity.company_only">Revenue figures exist for the whole company only. Choose "Whole company" to see them.</p>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Goal progress</h3><span x-text="d.productivity.goal_cycle || 'no open review cycle'"></span></div>
+            <template x-if="d.productivity.goal_attainment !== null">
+              <div>
+                <div class="kpi-value" x-text="num.format(d.productivity.goal_attainment, '%')"></div>
+                <div class="meter"><i :style="`width:${Math.min(100, d.productivity.goal_attainment)}%`"></i></div>
+                <div class="kpi-note" x-text="`weighted progress of ${d.productivity.employees_with_goals} employees with goals`"></div>
+              </div>
+            </template>
+            <div class="kpi-hidden" x-show="d.productivity.goal_attainment === null" x-text="`Not shown: fewer than ${d.scope.min_group_size} people have goals`"></div>
+          </article>
+          <article class="card span-6">
+            <div class="chart-title"><h3>Performance ratings</h3><span x-text="d.productivity.average_rating ? `average ${d.productivity.average_rating} of 5 · latest completed reviews` : ''"></span></div>
+            <div class="chart" x-show="d.productivity.rating_distribution.length" x-effect="charts.columns($el, { labels: d.productivity.rating_distribution.map(b => b.label), categories: true, categoryName: 'Rating ', series: [{ name: 'Employees', values: d.productivity.rating_distribution.map(b => b.count) }], height: 180 })"></div>
+            <div class="kpi-hidden" x-show="!d.productivity.rating_distribution.length" x-text="`Hidden: fewer than ${d.scope.min_group_size} rated people`"></div>
+          </article>
+        </section>
+
+        <!-- ===== Departments ===== -->
+        <section class="card flush" x-show="tab === 'departments'">
+          <div class="table-wrap">
+            <table class="table dept-table">
+              <thead><tr>
+                <th>Department</th><th class="right">Headcount</th><th class="right">Vacancy</th><th class="right">Hires / exits</th>
+                <th class="right">Turnover</th><th class="right">Absenteeism</th><th class="right">Overtime</th>
+                <th class="right" x-show="d.scope.can_see_costs">Cost / employee</th><th class="right">Rating</th><th class="right">Goals</th>
+              </tr></thead>
+              <tbody>
+                <template x-for="r in d.departments" :key="r.department_id">
+                  <tr :class="full && 'clickable'" @click="full && drill(r.department_id)" :title="full ? 'Show this department' : ''">
+                    <td :class="`indent-${Math.min(r.depth, 2)}`"><b x-text="r.name"></b>
+                      <div class="hidden-cell" x-show="r.suppressed" x-text="`fewer than ${d.scope.min_group_size} people: some figures hidden`"></div></td>
+                    <td class="right num" x-text="r.planned ? `${r.headcount} / ${r.planned}` : r.headcount"></td>
+                    <td class="right num"><span :class="flagClass(r, 'vacancy', r.vacancy_rate, d.targets.vacancy_rate)" x-text="cell(r.vacancy_rate, '%', r, 'vacancy')"></span></td>
+                    <td class="right num" x-text="`${r.hires} / ${r.exits}`"></td>
+                    <td class="right num"><span :class="flagClass(r, 'turnover', r.turnover_rate, d.targets.turnover_rate)" x-text="cell(r.turnover_rate, '%', r, 'turnover')"></span></td>
+                    <td class="right num"><span :class="flagClass(r, 'absenteeism', r.absenteeism_rate, d.targets.absenteeism_rate)" x-text="cell(r.absenteeism_rate, '%', r, 'absenteeism')"></span></td>
+                    <td class="right num"><span :class="flagClass(r, 'overtime', r.overtime_per_employee, d.targets.overtime_hours_per_employee)" x-text="cell(r.overtime_per_employee, 'h', r, 'overtime')"></span></td>
+                    <td class="right num" x-show="d.scope.can_see_costs" x-text="r.labor_cost_per_employee === null ? '—' : num.format(r.labor_cost_per_employee, 'TRY')"></td>
+                    <td class="right num" x-text="r.average_rating ?? '—'"></td>
+                    <td class="right num" x-text="r.goal_attainment === null ? '—' : num.format(r.goal_attainment, '%')"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="definition" style="padding:0 18px 16px">Turnover, hires and exits cover the last 12 months; absenteeism and overtime the last complete month; cost per employee the latest approved payroll. ▲ marks a figure above its target.</p>
+        </section>
+
+        <!-- ===== Monthly figures: the table view of every chart ===== -->
+        <section class="card flush" x-show="tab === 'table'">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr>
+                <th>Month</th><th class="right">Headcount</th><th class="right">Hires</th><th class="right">Exits</th><th class="right">Turnover (12 mo)</th>
+                <th class="right">Absenteeism</th><th class="right">Overtime / employee</th><th class="right">Hours / day</th><th class="right">Applications</th><th class="right">Pipeline hires</th>
+                <th class="right" x-show="d.scope.can_see_costs">Labor cost</th><th class="right" x-show="d.scope.can_see_costs">Cost / employee</th>
+                <th class="right" x-show="d.scope.can_see_costs">Revenue</th><th class="right" x-show="d.scope.can_see_costs">Revenue / employee</th>
+              </tr></thead>
+              <tbody>
+                <template x-for="p in d.trend" :key="p.month">
+                  <tr>
+                    <td x-text="num.monthLong(p.month)"></td>
+                    <td class="right num" x-text="p.headcount"></td><td class="right num" x-text="p.hires"></td><td class="right num" x-text="p.exits"></td>
+                    <td class="right num" x-text="num.format(p.turnover_rate, '%')"></td>
+                    <td class="right num" x-text="num.format(p.absenteeism_rate, '%')"></td>
+                    <td class="right num" x-text="num.format(p.overtime_per_employee, 'h')"></td>
+                    <td class="right num" x-text="num.format(p.worked_hours_per_day, 'h', 2)"></td>
+                    <td class="right num" x-text="p.applications"></td><td class="right num" x-text="p.recruitment_hires"></td>
+                    <td class="right num" x-show="d.scope.can_see_costs" x-text="p.labor_cost === null ? '—' : hr.money(p.labor_cost)"></td>
+                    <td class="right num" x-show="d.scope.can_see_costs" x-text="p.labor_cost_per_employee === null ? '—' : hr.money(p.labor_cost_per_employee)"></td>
+                    <td class="right num" x-show="d.scope.can_see_costs" x-text="p.revenue === null ? '—' : hr.money(p.revenue)"></td>
+                    <td class="right num" x-show="d.scope.can_see_costs" x-text="p.revenue_per_employee === null ? '—' : hr.money(p.revenue_per_employee)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </template>
+
+    <!-- Business figures (HR and executives) -->
+    <div class="modal-backdrop fade-in" x-show="modal" x-cloak @keydown.escape.window="modal = false" @click.self="modal = false">
+      <div class="modal" style="max-width:560px">
+        <h2>Business figures</h2>
+        <p class="sub">Monthly revenue of the whole company, used for revenue per employee and the labor cost share. Amounts in TRY.</p>
+        <div class="form-error" x-show="figureError" x-text="figureError"></div>
+        <template x-for="f in figureRows" :key="f.key">
+          <div class="figure-row">
+            <span><b x-text="num.monthLong(f.key)"></b><span class="muted" x-show="f.updated_by_name" x-text="` · ${f.updated_by_name}`"></span></span>
+            <input class="input num" type="number" min="0" step="1000" x-model="f.revenue" :aria-label="`Revenue ${f.key}`" placeholder="not entered">
+            <button class="btn sm" :class="f.saved && 'light'" :disabled="busy || f.revenue === '' || f.revenue === null" @click="saveFigure(f)" x-text="f.saved ? 'Saved' : 'Save'"></button>
+          </div>
+        </template>
+        <div class="modal-foot"><button class="btn light" @click="modal = false">Close</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script>
+  function analyticsPage() {
+    const params = new URLSearchParams(location.search);
+    return {
+      d: null, loading: false, error: null, full: false,
+      departments: [], departmentId: params.get('department') || '', months: Number(params.get('months')) || 12,
+      tab: params.get('tab') || 'workforce', allAlerts: false,
+      modal: false, figureRows: [], figureError: null, busy: false,
+      get tabs() {
+        return [
+          { key: 'workforce', label: 'Headcount & turnover' }, { key: 'absence', label: 'Absence & overtime' },
+          { key: 'recruitment', label: 'Recruitment' },
+          { key: 'costs', label: this.d?.scope.can_see_costs ? 'Costs & productivity' : 'Productivity' },
+          { key: 'departments', label: 'Departments' }, { key: 'table', label: 'Monthly figures' },
+        ];
+      },
+      get csvUrl() {
+        const q = new URLSearchParams({ months: this.months });
+        if (this.departmentId) q.set('department_id', this.departmentId);
+        return `/api/analytics/dashboard.csv?${q}`;
+      },
+      async init() {
+        const user = await window.session;
+        this.full = user.roles.some((r) => ['hr', 'executive'].includes(r));
+        if (this.full) this.departments = this.flatten(await api.get('/api/departments/tree'));
+        this.$watch('tab', () => this.remember());
+        await this.load();
+      },
+      flatten(nodes, depth = 0) {
+        return nodes.flatMap((n) => [{ id: n.id, name: n.name, depth }, ...this.flatten(n.children || [], depth + 1)]);
+      },
+      remember() {
+        const q = new URLSearchParams({ months: this.months, tab: this.tab });
+        if (this.departmentId) q.set('department', this.departmentId);
+        history.replaceState(null, '', `?${q}`);
+      },
+      async load() {
+        this.loading = true;
+        this.error = null;
+        try {
+          this.d = await api.get('/api/analytics/dashboard', { department_id: this.departmentId, months: this.months });
+          this.remember();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.loading = false;
+        }
+      },
+      drill(departmentId) {
+        this.departmentId = String(departmentId);
+        this.tab = 'workforce';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.load();
+      },
+      labels() { return this.d.trend.map((p) => p.month); },
+      col(key) { return this.d.trend.map((p) => p[key]); },
+      bar(value, items, key = 'count') {
+        const max = Math.max(...items.map((x) => x[key] || 0), 1);
+        return `width:${Math.max(0, (100 * (value || 0)) / max)}%`;
+      },
+      statusText(s) { return { ok: '✓ On target', warning: '▲ Above target', critical: '▲▲ Far above' }[s] || ''; },
+      kpiValue(k) {
+        if (k.unit === 'TRY') return `₺${num.compact(k.value)}`;
+        if (k.unit === 'days' || k.unit === 'h') return Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+        return Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: k.unit === '%' ? 1 : 0 });
+      },
+      kpiUnit(k) { return { '%': '%', days: 'days', h: 'h' }[k.unit] || ''; },
+      kpiNote(k) {
+        const note = /^\d{4}-\d{2}$/.test(k.note || '') ? num.monthLong(k.note) : (k.note || '');
+        return k.target !== null ? `${note} · target ≤ ${num.format(k.target, k.unit)}` : note;
+      },
+      /** The change against the previous period; the colour says whether it is good, the arrow and text say it too. */
+      delta(k) {
+        if (k.previous === null || k.value === null) return { text: k.compared_to ? `no data for the ${k.compared_to}` : '', cls: '' };
+        const diff = k.value - k.previous;
+        const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '■';
+        let amount;
+        if (k.unit === '%') amount = `${Math.abs(diff).toFixed(1)} pts`;
+        else if (k.unit === 'TRY') amount = `${Math.abs((100 * diff) / (k.previous || 1)).toFixed(1)} %`;
+        else amount = `${Number(Math.abs(diff).toFixed(1)).toLocaleString('en-GB')}${k.unit ? ' ' + k.unit : ''}`;
+        const good = k.better === 'none' || diff === 0 ? '' : (diff < 0) === (k.better === 'down') ? 'good' : 'bad';
+        return { text: `${arrow} ${amount} vs ${k.compared_to}`, cls: good };
+      },
+      cell(value, unit, row, flag) {
+        if (value === null || value === undefined) return '—';
+        return `${row.flags.includes(flag) ? '▲ ' : ''}${num.format(value, unit, unit === '%' ? 1 : undefined)}`;
+      },
+      flagClass(row, flag, value, target) {
+        if (!row.flags.includes(flag)) return '';
+        return value > target * 1.25 ? 'flag critical' : 'flag';
+      },
+      // ----- Business figures -----
+      async openFigures() {
+        this.figureError = null;
+        const existing = await api.get('/api/analytics/business-figures');
+        const byKey = Object.fromEntries(existing.map((f) => [`${f.year}-${String(f.month).padStart(2, '0')}`, f]));
+        const rows = [];
+        const now = new Date();
+        for (let i = 1; i <= 13; i++) { // months that have ended, newest first
+          const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+          const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+          const f = byKey[key];
+          rows.push({ key, year: dt.getFullYear(), month: dt.getMonth() + 1, revenue: f ? Number(f.revenue) : '',
+            updated_by_name: f?.updated_by_name, saved: false });
+        }
+        this.figureRows = rows;
+        this.modal = true;
+      },
+      async saveFigure(f) {
+        this.busy = true;
+        this.figureError = null;
+        try {
+          const saved = await api.request('PUT', `/api/analytics/business-figures/${f.year}/${f.month}`, { revenue: Number(f.revenue) });
+          f.updated_by_name = saved.updated_by_name;
+          f.saved = true;
+          Alpine.store('toast').show(`Revenue for ${num.monthLong(f.key)} saved`);
+          await this.load();
+        } catch (err) {
+          this.figureError = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+    };
+  }
+</script>
+</body>
+</html>

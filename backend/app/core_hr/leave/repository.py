@@ -83,6 +83,15 @@ def approved_unpaid_between(db: Session, start: date, end: date) -> list[LeaveRe
     )).all())
 
 
+def approved_between(db: Session, start: date, end: date):
+    """Approved leave overlapping the period, with the type code, as rows."""
+    return db.execute(select(
+        LeaveRequest.employee_id, LeaveType.code, LeaveType.paid, LeaveRequest.start_date, LeaveRequest.end_date,
+    ).join(LeaveType).where(
+        LeaveRequest.status == LeaveStatus.APPROVED, LeaveRequest.start_date <= end, LeaveRequest.end_date >= start,
+    )).all()
+
+
 def on_leave(db: Session, employee_ids: list[int], day: date) -> list[LeaveRequest]:
     return list(db.scalars(select(LeaveRequest).where(
         LeaveRequest.employee_id.in_(employee_ids), LeaveRequest.status == LeaveStatus.APPROVED,

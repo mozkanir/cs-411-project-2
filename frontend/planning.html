@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workforce planning · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .filters select.input { width: auto; min-width: 220px; }
+    .scope-note { font-size: 12.5px; color: var(--ink-3); }
+    .scope-note b { color: var(--ink-2); font-weight: 600; }
+    .plan-card { margin-bottom: 14px; padding: 18px 22px; display: flex; flex-direction: row; gap: 12px 20px; align-items: center; }
+    @media (max-width: 760px) { .plan-card { flex-wrap: wrap; } }
+    .plan-card .grow { flex: 1; min-width: 260px; }
+    .plan-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .plan-card p { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+    .objectives { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .alerts { margin-bottom: 14px; padding: 18px 22px; }
+    .alert-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .alert-row:first-of-type { border-top: 0; }
+    .alert-row .grow { flex: 1; }
+    .section-tabs { margin: 6px 0 14px; overflow-x: auto; max-width: 100%; }
+    .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+    .chart-title h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    .chart-title span { font-size: 12px; color: var(--ink-3); }
+    .definition { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
+    .bridge { display: grid; gap: 8px; font-size: 13.5px; }
+    .bridge div { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--r-md); background: var(--bg); }
+    .bridge b { font-variant-numeric: tabular-nums; }
+    .bridge .total { background: var(--blue-soft); font-weight: 700; }
+    .dept-table td.indent-1 { padding-left: 34px; } .dept-table td.indent-2 { padding-left: 50px; }
+    .dept-table tr.clickable { cursor: pointer; }
+    .flag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #b8501f; }
+    .flag.critical { color: #c4343a; }
+    .hidden-cell { color: var(--ink-3); font-size: 12px; }
+    .method dt { font-weight: 700; font-size: 13.5px; margin-top: 12px; }
+    .method dd { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+    .plan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .plan-row:first-of-type { border-top: 0; }
+    .plan-row .grow { flex: 1; min-width: 220px; }
+    .plan-row small { display: block; color: var(--ink-3); font-size: 12px; }
+    .target-row { display: grid; grid-template-columns: 1fr 70px 110px; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
+    .target-row .input { padding: 7px 9px; }
+  </style>
+</head>
+<body data-page="planning" data-roles="hr,executive">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="planningPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">People analytics</div><h1>Workforce planning</h1></div>
+      <div class="actions">
+        <button class="btn light" @click="openPlans()">Workforce plans</button>
+        <a class="btn" :href="csvUrl" download>Export CSV</a>
+      </div>
+    </div>
+
+    <!-- Filters: one row above everything they scope -->
+    <div class="filters">
+      <select class="input" x-model="planChoice" @change="load()" aria-label="Plan">
+        <option value="" x-text="plans.find((p) => p.status === 'approved') ? `Approved: ${plans.find((p) => p.status === 'approved').name}` : 'Approved plan (none yet)'"></option>
+        <option value="trend">Historical trend (no plan)</option>
+        <template x-for="p in plans.filter((x) => x.status !== 'approved')" :key="p.id">
+          <option :value="String(p.id)" :selected="String(p.id) === planChoice" x-text="`${p.name} (${p.status})`"></option>
+        </template>
+      </select>
+      <select class="input" x-model="departmentId" @change="load()" aria-label="Department">
+        <option value="">Whole company</option>
+        <template x-for="dep in departments" :key="dep.id">
+          <option :value="dep.id" :selected="String(dep.id) === departmentId" x-text="' '.repeat(dep.depth) + dep.name"></option>
+        </template>
+      </select>
+      <div class="seg-tabs" role="group" aria-label="Horizon">
+        <template x-for="m in [6, 12, 24]" :key="m">
+          <button type="button" :class="d && d.assumptions.horizon_months === m && 'on'" @click="horizon = m; load()" x-text="`${m} months`"></button>
+        </template>
+      </div>
+      <span class="scope-note" x-show="d">
+        <b x-text="d?.scope.label"></b> · <span x-text="`${d?.scope.employees} people today`"></span>
+        · <span x-text="d && `forecast ${num.monthLong(d.forecast_months[0])} – ${num.monthLong(d.forecast_months.at(-1))}`"></span>
+        · <span x-text="d && `measured over ${d.assumptions.history}`"></span>
+      </span>
+    </div>
+
+    <div class="card empty" x-show="error" x-text="error"></div>
+
+    <template x-if="d">
+      <div :class="loading && 'refetching'">
+        <!-- The objectives behind the forecast -->
+        <article class="card plan-card rise">
+          <div class="grow">
+            <h3 x-text="d.assumptions.basis === 'plan' ? d.assumptions.plan_name : 'Historical trend'"></h3>
+            <p x-show="d.assumptions.basis === 'plan'" x-text="planLine()"></p>
+            <p x-show="d.assumptions.basis === 'trend'">No plan chosen: revenue and productivity continue the change of the last year, without pay raises or department targets.</p>
+            <div class="objectives">
+              <span class="chip blue" x-text="`Revenue ${signed(d.assumptions.revenue_growth_pct)} % a year`"></span>
+              <span class="chip blue" x-text="`Revenue per employee ${signed(d.assumptions.productivity_change_pct)} %`"></span>
+              <span class="chip" x-text="d.assumptions.salary_increase_pct ? `Pay raise ${d.assumptions.salary_increase_pct} % in ${monthName(d.assumptions.salary_increase_month)}` : 'No pay raise'"></span>
+              <span class="chip" x-show="currentPlan()?.targets.length" x-text="`${currentPlan()?.targets.length} department targets`"></span>
+            </div>
+          </div>
+          <div class="actions" x-show="currentPlan()">
+            <button class="btn sm light" x-show="currentPlan()?.status === 'draft'" @click="editPlan(currentPlan())">Edit</button>
+            <button class="btn sm" x-show="currentPlan()?.status === 'draft' && isExecutive" @click="approve(currentPlan())">Approve plan</button>
+            <button class="btn sm light" @click="copy(currentPlan())">Copy</button>
+          </div>
+        </article>
+
+        <!-- KPI row -->
+        <section class="kpi-row">
+          <template x-for="k in d.kpis" :key="k.key">
+            <article class="card kpi rise">
+              <div class="kpi-head"><span x-text="k.label"></span></div>
+              <template x-if="!k.suppressed && k.value !== null">
+                <div>
+                  <div class="kpi-value"><span x-text="kpiValue(k)"></span><small x-text="kpiUnit(k)"></small></div>
+                  <div class="kpi-delta" :class="delta(k).cls" x-text="delta(k).text"></div>
+                  <div class="kpi-note" x-text="kpiNote(k)"></div>
+                </div>
+              </template>
+              <div class="kpi-hidden" x-show="k.suppressed" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+              <div class="kpi-hidden" x-show="!k.suppressed && k.value === null">No data</div>
+              <div class="spark" x-effect="charts.spark($el, k.suppressed ? [] : k.trend)"></div>
+            </article>
+          </template>
+        </section>
+
+        <!-- Recommendations -->
+        <article class="card alerts rise" x-show="d.recommendations.length">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 x-text="`Recommended actions (${d.recommendations.length})`"></h3>
+            <button class="link-btn" x-show="d.recommendations.length > 5" @click="allAlerts = !allAlerts"
+                    x-text="allAlerts ? 'Show fewer' : 'Show all'"></button>
+          </div>
+          <template x-for="(a, i) in (allAlerts ? d.recommendations : d.recommendations.slice(0, 5))" :key="i">
+            <div class="alert-row">
+              <span class="status-chip" :class="a.level" x-text="{ critical: '▲▲ Act now', warning: '▲ Plan', info: 'ⓘ Note' }[a.level]"></span>
+              <span class="grow" x-text="a.message"></span>
+              <button class="link-btn" x-show="a.department_id" @click="drill(a.department_id)">Open department</button>
+            </div>
+          </template>
+        </article>
+
+        <div class="seg-tabs section-tabs">
+          <template x-for="t in tabs" :key="t.key">
+            <button type="button" :class="tab === t.key && 'on'" @click="tab = t.key" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- ===== Headcount: supply, demand and the plan (FR-ANL-10, FR-ANL-11) ===== -->
+        <section class="bento" x-show="tab === 'headcount'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Headcount: actual and forecast</h3><span x-text="`${d.assumptions.interval} % range without new hires`"></span></div>
+            <div class="chart" x-effect="charts.line($el, headcountChart())"></div>
+            <p class="definition">Solid: actual headcount at month end. Dashed: the forecast. <i>With the plan</i> hires what is missing to reach the headcount the objectives require; <i>without new hires</i> only signed people join. Where the plan reaches the requirement, the two lines overlap.</p>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>From today to the horizon</h3><span x-text="num.monthLong(d.forecast_months.at(-1))"></span></div>
+            <div class="bridge">
+              <div><span>People today</span><b x-text="d.scope.employees"></b></div>
+              <div><span>+ signed, starting later</span><b x-text="`+${sum('committed_hires')}`"></b></div>
+              <div><span>− expected exits</span><b x-text="`−${round(sum('expected_exits'))}`"></b></div>
+              <div><span>+ new hires needed</span><b x-text="`+${round(sum('new_hires'))}`"></b></div>
+              <div class="total"><span>With the plan</span><b x-text="round(last('plan'))"></b></div>
+            </div>
+            <div class="figures" style="margin-top:12px">
+              <div><small>Required</small><b x-text="round(last('demand'))"></b><span>by the objectives</span></div>
+              <div><small>Without new hires</small><b x-text="round(last('supply'))"></b><span x-text="`${round(last('supply_low'))}–${round(last('supply_high'))} (${d.assumptions.interval} %)`"></span></div>
+            </div>
+          </article>
+          <article class="card span-12">
+            <div class="chart-title"><h3>Hires and exits per month</h3><span>actual, then forecast (lighter columns)</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), split: split(), series: [
+              { name: 'Hires', values: d.months.map((p) => p.forecast ? round1(p.new_hires + p.committed_hires) : p.hires) },
+              { name: 'Exits', values: d.months.map((p) => p.forecast ? p.expected_exits : p.exits) }], height: 200, digits: 1 })"></div>
+          </article>
+        </section>
+
+        <!-- ===== Hiring plan by department (FR-ANL-12) ===== -->
+        <section x-show="tab === 'hiring'">
+          <article class="card span-12" style="margin-bottom:14px">
+            <div class="chart-title"><h3>Hires the plan needs</h3><span x-text="`${round(sum('new_hires'))} new and ${sum('committed_hires')} signed · lead time ${d.assumptions.lead_time_days} days`"></span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: d.forecast_months, series: [
+              { name: 'New hires needed', values: future('new_hires') }, { name: 'Signed, starting', values: future('committed_hires') }], height: 190, digits: 1 })"></div>
+          </article>
+          <section class="card flush">
+            <div class="table-wrap">
+              <table class="table dept-table">
+                <thead><tr>
+                  <th>Department</th><th class="right">Today</th><th class="right">Target</th><th class="right">Required</th>
+                  <th class="right">Without hiring</th><th class="right">Exits</th><th class="right">Hires needed</th>
+                  <th class="right">Signed</th><th class="right">Open seats</th><th class="right">A month / past</th>
+                  <th class="right">Planned seats</th><th>Start recruiting</th>
+                </tr></thead>
+                <tbody>
+                  <template x-for="r in d.departments" :key="r.department_id">
+                    <tr class="clickable" @click="drill(r.department_id)" title="Show this department">
+                      <td :class="`indent-${Math.min(r.depth, 2)}`"><b x-text="r.name"></b>
+                        <div class="hidden-cell" x-show="r.suppressed" x-text="`fewer than ${d.scope.min_group_size} people: pay and overtime hidden`"></div></td>
+                      <td class="right num" x-text="r.current"></td>
+                      <td class="right num" x-text="r.target ?? '—'"></td>
+                      <td class="right num" x-text="round(r.demand_end)"></td>
+                      <td class="right num" x-text="round(r.supply_end)"></td>
+                      <td class="right num" x-text="round(r.expected_exits)"></td>
+                      <td class="right num"><span :class="r.flags.includes('late') ? 'flag critical' : r.flags.includes('gap') ? 'flag' : ''" x-text="(r.flags.includes('late') || r.flags.includes('gap') ? '▲ ' : '') + round(r.new_hires)"></span></td>
+                      <td class="right num" x-text="r.committed_hires"></td>
+                      <td class="right num" x-text="r.open_seats"></td>
+                      <td class="right num"><span :class="r.flags.includes('pace') && 'flag'" x-text="`${r.flags.includes('pace') ? '▲ ' : ''}${r.hires_per_month.toFixed(1)} / ${r.past_hires_per_month.toFixed(1)}`"></span></td>
+                      <td class="right num"><span :class="r.flags.includes('seats') && 'flag'" x-text="`${r.flags.includes('seats') ? '▲ ' : ''}${r.planned_seats}`"></span></td>
+                      <td x-text="startText(r)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <p class="definition" style="padding:0 18px 16px">Figures at the horizon end; exits and hires over the whole horizon. <i>A month / past</i>: hires a month the plan needs against the pace of the last 12 months. Recruiting starts one lead time (approval to accepted offer) before the hires are due. ▲ marks what needs action.</p>
+          </section>
+        </section>
+
+        <!-- ===== Capacity (FR-ANL-13) ===== -->
+        <section class="bento" x-show="tab === 'capacity'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Available full-time equivalents</h3><span>plan headcount minus expected leave and absence</span></div>
+            <div class="chart" x-show="d.assumptions.availability !== null" x-effect="charts.line($el, { labels: d.forecast_months, series: [
+              { name: 'Headcount with the plan', values: future('plan') }, { name: 'Available FTE', values: future('available_fte') }], zero: false, digits: 1 })"></div>
+            <div class="kpi-hidden" x-show="d.assumptions.availability === null" x-text="`Hidden: fewer than ${d.scope.min_group_size} people`"></div>
+            <p class="definition">Availability of each calendar month is measured in the same month of the last year: approved leave, sick leave and working days without a check-in. Summer holidays and winter sickness lower it.</p>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>Working time</h3></div>
+            <div class="figures">
+              <div><small>Availability</small><b x-text="num.format(d.assumptions.availability, '%')"></b><span>of working days, last year</span></div>
+              <div><small>Lowest month</small><b x-text="lowestMonth().value"></b><span x-text="lowestMonth().label"></span></div>
+              <div><small>Capacity</small><b x-text="num.compact(sum('capacity_hours'))"></b><span>hours over the horizon</span></div>
+            </div>
+          </article>
+          <article class="card span-12">
+            <div class="chart-title"><h3>Overtime in full-time equivalents</h3><span>last 3 months with attendance</span></div>
+            <div class="hbars"><template x-for="r in d.departments.filter((x) => x.overtime_fte !== null)" :key="r.department_id">
+              <div class="hbar"><span x-text="r.name"></span><span class="track"><i :style="bar(r.overtime_fte, d.departments, 'overtime_fte')"></i></span><b x-text="`${r.overtime_fte} FTE`"></b></div></template></div>
+            <p class="definition">Overtime hours a month divided by a full-time month. Work that is done as overtime today is demand the headcount does not cover yet.</p>
+          </article>
+        </section>
+
+        <!-- ===== Personnel costs (FR-ANL-14) ===== -->
+        <section class="bento" x-show="tab === 'costs'">
+          <article class="card span-8">
+            <div class="chart-title"><h3>Labor cost per month</h3><span>gross pay: approved payroll, then forecast with the plan (TRY)</span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), split: split(), series: [{ name: 'Gross pay', values: col('labor_cost') }], unit: 'TRY' })"></div>
+            <p class="definition">Forecast: headcount × pay per head of each department (latest approved payroll, without one-off bonuses) + the bonus per head paid in the same month last year, × the planned raise from its month on. Employer contributions are not included.</p>
+          </article>
+          <article class="card span-4">
+            <div class="chart-title"><h3>The forecast in numbers</h3></div>
+            <div class="figures">
+              <div><small>Pay per head</small><b x-text="num.format(d.assumptions.cost_per_head, 'TRY')"></b><span>a month, today</span></div>
+              <div><small>With the plan</small><b x-text="num.format(sumFirst('labor_cost', 12), 'TRY')"></b><span x-text="`next ${Math.min(12, d.forecast_months.length)} months`"></span></div>
+              <div><small>Without new hires</small><b x-text="num.format(sumFirst('labor_cost_no_hiring', 12), 'TRY')"></b><span>same months</span></div>
+              <div><small>Pay raise</small><b x-text="`${d.assumptions.salary_increase_pct} %`"></b><span x-text="`from ${monthName(d.assumptions.salary_increase_month)}`"></span></div>
+            </div>
+          </article>
+          <article class="card span-6" x-show="d.scope.company">
+            <div class="chart-title"><h3>Labor cost ÷ revenue</h3><span>actual, then forecast</span></div>
+            <div class="chart" x-effect="charts.line($el, { labels: labels(), split: split(), series: [{ name: 'Labor cost share', values: col('labor_cost_share'), dashFrom: split() }], unit: '%', zero: false, height: 190 })"></div>
+          </article>
+          <article class="card span-6" x-show="d.scope.company">
+            <div class="chart-title"><h3>Revenue</h3><span x-text="`business figures, then ${signed(d.assumptions.revenue_growth_pct)} % a year with the season (TRY)`"></span></div>
+            <div class="chart" x-effect="charts.columns($el, { labels: labels(), split: split(), series: [{ name: 'Revenue', values: col('revenue') }], unit: 'TRY', height: 190 })"></div>
+          </article>
+          <article class="card span-12" x-show="!d.scope.company">
+            <p class="muted" style="margin:0">Revenue figures exist for the whole company only. Choose "Whole company" to see the labor cost share of revenue.</p>
+          </article>
+        </section>
+
+        <!-- ===== Monthly figures: the table view of every chart ===== -->
+        <section class="card flush" x-show="tab === 'table'">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr>
+                <th>Month</th><th class="right">Actual</th><th class="right">With the plan</th><th class="right">Required</th>
+                <th class="right">Without hiring</th><th class="right">Range</th><th class="right">Hires</th><th class="right">Exits</th>
+                <th class="right">Available FTE</th><th class="right">Labor cost</th><th class="right" x-show="d.scope.company">Revenue</th><th class="right" x-show="d.scope.company">Cost share</th>
+              </tr></thead>
+              <tbody>
+                <template x-for="p in d.months" :key="p.month">
+                  <tr :style="p.forecast ? '' : 'color: var(--ink-2)'">
+                    <td><span x-text="num.monthLong(p.month)"></span> <span class="chip" x-show="p.forecast" style="font-size:11px">forecast</span></td>
+                    <td class="right num" x-text="p.headcount ?? '—'"></td>
+                    <td class="right num" x-text="p.plan === null ? '—' : round(p.plan)"></td>
+                    <td class="right num" x-text="p.demand === null ? '—' : round(p.demand)"></td>
+                    <td class="right num" x-text="p.supply === null ? '—' : round(p.supply)"></td>
+                    <td class="right num" x-text="p.supply_low === null ? '—' : `${round(p.supply_low)}–${round(p.supply_high)}`"></td>
+                    <td class="right num" x-text="p.forecast ? round1(p.new_hires + p.committed_hires) : p.hires"></td>
+                    <td class="right num" x-text="p.forecast ? p.expected_exits : p.exits"></td>
+                    <td class="right num" x-text="p.available_fte ?? '—'"></td>
+                    <td class="right num" x-text="p.labor_cost === null ? '—' : hr.money(p.labor_cost)"></td>
+                    <td class="right num" x-show="d.scope.company" x-text="p.revenue === null ? '—' : hr.money(p.revenue)"></td>
+                    <td class="right num" x-show="d.scope.company" x-text="num.format(p.labor_cost_share, '%')"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ===== Method and assumptions ===== -->
+        <section class="bento" x-show="tab === 'method'">
+          <article class="card span-7">
+            <div class="chart-title"><h3>How the forecast works</h3></div>
+            <dl class="method">
+              <dt>Without new hires (supply)</dt>
+              <dd x-text="`Every month ${d.assumptions.attrition_rate ?? '—'} % a year of the people leave — the rate measured over ${d.assumptions.history}; small departments lean on the company rate. Signed people join on their start date and known leavers leave. The range covers ${d.assumptions.interval} % of outcomes.`"></dd>
+              <dt>Required (demand)</dt>
+              <dd x-text="`The average headcount of the last year grows with revenue (${signed(d.assumptions.revenue_growth_pct)} % a year) and shrinks with productivity (${signed(d.assumptions.productivity_change_pct)} %). A department target of the plan replaces this. The demand moves in a straight line from today to the horizon end.`"></dd>
+              <dt>With the plan</dt>
+              <dd>Hire what the supply misses to reach the demand, never let people go. Hires needed include replacements for the expected exits.</dd>
+              <dt>Capacity</dt>
+              <dd>Plan headcount × the share of working time that was available in the same calendar month last year.</dd>
+              <dt>Costs</dt>
+              <dd>Plan headcount × pay per head of the department (latest approved payroll runs, without bonuses) + last year's bonuses per head of the calendar month, × the planned raises.</dd>
+            </dl>
+          </article>
+          <article class="card span-5">
+            <div class="chart-title"><h3>Measured in the history</h3><span x-text="d.assumptions.history"></span></div>
+            <div class="figures">
+              <div><small>Attrition</small><b x-text="num.format(d.assumptions.attrition_rate, '%')"></b><span>a year</span></div>
+              <div><small>Hiring pace</small><b x-text="d.assumptions.past_hires_per_month"></b><span>hires a month</span></div>
+              <div><small>Time to hire</small><b x-text="num.format(d.assumptions.time_to_hire_days, 'days')"></b><span x-text="`lead time ${d.assumptions.lead_time_days} days`"></span></div>
+              <div><small>Revenue per employee</small><b x-text="num.format(d.assumptions.revenue_per_employee, 'TRY')"></b><span>a month</span></div>
+            </div>
+            <template x-if="d.backtest">
+              <div style="margin-top:14px">
+                <div class="chart-title"><h3>Forecast check</h3><span x-text="d.backtest.period"></span></div>
+                <p class="muted" style="margin:0; font-size:13px" x-text="`The exit rate of the year before predicted ${d.backtest.predicted} exits for this period; there were ${d.backtest.actual} (${signed(d.backtest.error_pct)} %). A large difference means attrition is changing, so the forecast uses the latest year.`"></p>
+              </div>
+            </template>
+          </article>
+        </section>
+      </div>
+    </template>
+
+    <!-- Workforce plans -->
+    <div class="modal-backdrop fade-in" x-show="plansModal" x-cloak @keydown.escape.window="plansModal = false" @click.self="plansModal = false">
+      <div class="modal" style="max-width:720px; max-height:90vh; overflow-y:auto">
+        <h2>Workforce plans</h2>
+        <p class="sub">The business objectives behind the forecast. HR and executives prepare drafts; an executive approves one, which replaces the plan approved before.</p>
+        <div class="form-error" x-show="plansError" x-text="plansError"></div>
+        <template x-for="p in plans" :key="p.id">
+          <div class="plan-row">
+            <div class="grow">
+              <b x-text="p.name"></b> <span class="chip" :class="{ approved: 'green', draft: 'orange', archived: '' }[p.status]" x-text="p.status"></span>
+              <small x-text="`Revenue ${signed(p.revenue_growth_pct)} %, revenue per employee ${signed(p.productivity_change_pct)} %, raise ${p.salary_increase_pct} % in ${monthName(p.salary_increase_month)}, ${p.horizon_months} months · ${p.targets.length} targets`"></small>
+              <small x-text="p.approved_by_name ? `Approved by ${p.approved_by_name}, ${fmt.date(p.approved_at)}` : `Prepared by ${p.created_by_name || '—'}, updated ${fmt.ago(p.updated_at)}`"></small>
+            </div>
+            <button class="btn sm light" @click="show(p)">Forecast</button>
+            <button class="btn sm light" x-show="p.status === 'draft'" @click="editPlan(p)">Edit</button>
+            <button class="btn sm" x-show="p.status === 'draft' && isExecutive" @click="approve(p)">Approve</button>
+            <button class="btn sm light" @click="copy(p)">Copy</button>
+            <button class="btn sm danger" x-show="p.status !== 'approved'" @click="remove(p)">Delete</button>
+          </div>
+        </template>
+        <div class="empty" x-show="!plans.length">No plans yet.</div>
+        <div class="modal-foot"><button class="btn light" @click="plansModal = false">Close</button><button class="btn" @click="newPlan()">New plan</button></div>
+      </div>
+    </div>
+
+    <!-- Plan form -->
+    <div class="modal-backdrop fade-in" x-show="formModal" x-cloak @keydown.escape.window="formModal = false" @click.self="formModal = false">
+      <form class="modal" @submit.prevent="savePlan" novalidate style="max-width:640px; max-height:90vh; overflow-y:auto">
+        <h2 x-text="form.id ? 'Edit plan' : 'New workforce plan'"></h2>
+        <div class="form-error" x-show="formError" x-text="formError"></div>
+        <div class="field"><label>Name</label><input class="input" x-model="form.name" placeholder="e.g. Workforce plan 2027"></div>
+        <div class="grid-2">
+          <div class="field"><label>Revenue growth <span class="muted">(% a year)</span></label><input class="input num" type="number" step="0.5" x-model.number="form.revenue_growth_pct"></div>
+          <div class="field"><label>Revenue per employee <span class="muted">(% a year)</span></label><input class="input num" type="number" step="0.5" x-model.number="form.productivity_change_pct"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Pay raise <span class="muted">(%, once a year)</span></label><input class="input num" type="number" min="0" step="0.5" x-model.number="form.salary_increase_pct"></div>
+          <div class="field"><label>Raise in</label><select class="input" x-model.number="form.salary_increase_month">
+            <template x-for="(name, i) in MONTH_NAMES" :key="i"><option :value="i + 1" x-text="name"></option></template></select></div>
+        </div>
+        <div class="field"><label>Horizon</label><select class="input" x-model.number="form.horizon_months"><option :value="6">6 months</option><option :value="12">12 months</option><option :value="24">24 months</option></select></div>
+        <div class="field"><label>Note</label><textarea class="input" rows="2" x-model="form.note"></textarea></div>
+        <label class="label">Headcount targets at the horizon end <span class="muted">(own people of the department; empty: follows the objectives)</span></label>
+        <div class="target-row muted" style="font-size:12px"><span>Department</span><span class="right">Today</span><span>Target</span></div>
+        <template x-for="t in form.targets" :key="t.department_id">
+          <div class="target-row"><span x-text="' '.repeat(t.depth) + t.name"></span><span class="right num" x-text="t.current"></span>
+            <input class="input num" type="number" min="0" x-model="t.headcount" placeholder="—" :aria-label="`Target ${t.name}`"></div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="formModal = false">Cancel</button><button class="btn" :disabled="busy">Save draft</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script>
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  function planningPage() {
+    const params = new URLSearchParams(location.search);
+    return {
+      d: null, loading: false, error: null, isExecutive: false,
+      departments: [], plans: [], departmentId: params.get('department') || '', horizon: Number(params.get('horizon')) || null,
+      planChoice: params.get('plan') || '', tab: params.get('tab') || 'headcount', allAlerts: false,
+      plansModal: false, plansError: null, formModal: false, formError: null, form: {}, busy: false,
+      tabs: [
+        { key: 'headcount', label: 'Headcount' }, { key: 'hiring', label: 'Hiring plan' }, { key: 'capacity', label: 'Capacity' },
+        { key: 'costs', label: 'Costs' }, { key: 'table', label: 'Monthly figures' }, { key: 'method', label: 'Method' },
+      ],
+      query() {
+        const q = {};
+        if (this.departmentId) q.department_id = this.departmentId;
+        if (this.horizon) q.horizon = this.horizon;
+        if (this.planChoice === 'trend') q.trend = true;
+        else if (this.planChoice) q.plan_id = this.planChoice;
+        return q;
+      },
+      get csvUrl() { return `/api/analytics/forecast.csv?${new URLSearchParams(this.query())}`; },
+      async init() {
+        const user = await window.session;
+        this.isExecutive = user.roles.includes('executive');
+        this.departments = this.flatten(await api.get('/api/departments/tree'));
+        this.$watch('tab', () => this.remember());
+        await Promise.all([this.loadPlans(), this.load()]);
+      },
+      flatten(nodes, depth = 0) {
+        return nodes.flatMap((n) => [{ id: n.id, name: n.name, depth }, ...this.flatten(n.children || [], depth + 1)]);
+      },
+      remember() {
+        const q = new URLSearchParams({ tab: this.tab });
+        if (this.departmentId) q.set('department', this.departmentId);
+        if (this.horizon) q.set('horizon', this.horizon);
+        if (this.planChoice) q.set('plan', this.planChoice);
+        history.replaceState(null, '', `?${q}`);
+      },
+      async loadPlans() { this.plans = await api.get('/api/analytics/workforce-plans'); },
+      async load() {
+        this.loading = true;
+        this.error = null;
+        try {
+          this.d = await api.get('/api/analytics/forecast', this.query());
+          this.remember();
+        } catch (err) {
+          this.error = err.message;
+        } finally {
+          this.loading = false;
+        }
+      },
+      drill(departmentId) {
+        this.departmentId = String(departmentId);
+        this.tab = 'headcount';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        this.load();
+      },
+      currentPlan() { return this.plans.find((p) => p.id === this.d?.assumptions.plan_id) || null; },
+      planLine() {
+        const p = this.currentPlan();
+        if (!p) return '';
+        const who = p.status === 'approved' ? `Approved by ${p.approved_by_name} on ${fmt.date(p.approved_at)}` : `${p.status[0].toUpperCase()}${p.status.slice(1)} prepared by ${p.created_by_name || '—'}`;
+        return p.note ? `${who}. ${p.note}` : who;
+      },
+      // ----- Data helpers -----
+      labels() { return this.d.months.map((p) => p.month); },
+      col(key) { return this.d.months.map((p) => p[key]); },
+      future(key) { return this.d.months.filter((p) => p.forecast).map((p) => p[key]); },
+      split() { return this.d.months.findIndex((p) => p.forecast); },
+      sum(key) { return this.future(key).reduce((a, v) => a + (v || 0), 0); },
+      sumFirst(key, n) { const v = this.future(key).slice(0, n); return v.includes(null) ? null : v.reduce((a, x) => a + x, 0); },
+      last(key) { return this.future(key).at(-1); },
+      round(v) { return v === null || v === undefined ? '—' : Math.round(v); },
+      round1(v) { return Math.round(v * 10) / 10; },
+      signed(v) { return v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v}`; },
+      monthName(m) { return MONTH_NAMES[m - 1]; },
+      headcountChart() {
+        const s = this.split();
+        const actual = this.d.months[s - 1]?.headcount ?? this.d.scope.employees;
+        // Forecast lines start at the last actual point, so they read as continuations.
+        const from = (key) => this.d.months.map((p, i) => (i === s - 1 ? actual : p.forecast ? p[key] : null));
+        return {
+          labels: this.labels(), split: s, zero: false, digits: 0,
+          series: [
+            { name: 'Headcount (with the plan)', values: this.d.months.map((p, i) => (p.forecast ? p.plan : p.headcount)), dashFrom: s },
+            { name: 'Required by the objectives', values: from('demand'), dashFrom: 0, dashed: true },
+            { name: 'Without new hires', values: from('supply'), dashFrom: 0, dashed: true, color: charts.colors.reference },
+          ],
+          band: { name: `Range without new hires (${this.d.assumptions.interval} %)`, low: from('supply_low'), high: from('supply_high') },
+        };
+      },
+      lowestMonth() {
+        const pts = this.d.months.filter((p) => p.forecast && p.available_fte !== null && p.plan);
+        if (!pts.length) return { value: '—', label: '' };
+        const low = pts.reduce((a, p) => (p.available_fte / p.plan < a.available_fte / a.plan ? p : a));
+        return { value: `${Math.round((100 * low.available_fte) / low.plan)} %`, label: num.monthLong(low.month) };
+      },
+      bar(value, items, key) {
+        const max = Math.max(...items.map((x) => x[key] || 0), 1);
+        return `width:${Math.max(0, (100 * (value || 0)) / max)}%`;
+      },
+      startText(r) {
+        if (!r.start_recruiting_by || r.uncovered_hires < 1) return r.new_hires >= 1 ? 'covered by open seats' : '—';
+        return new Date(r.start_recruiting_by) <= new Date() ? 'Now' : fmt.date(r.start_recruiting_by);
+      },
+      // ----- KPI tiles (as on the HR dashboard) -----
+      kpiValue(k) {
+        if (k.unit === 'TRY') return `₺${num.compact(k.value)}`;
+        return Number(k.value).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+      },
+      kpiUnit(k) { return { '%': '%' }[k.unit] || ''; },
+      kpiNote(k) { return /^\d{4}-\d{2}$/.test(k.note || '') ? `end of ${num.monthLong(k.note)}` : (k.note || ''); },
+      delta(k) {
+        if (k.previous === null || k.value === null) return { text: '', cls: '' };
+        const diff = k.value - k.previous;
+        const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '■';
+        let amount;
+        if (k.unit === '%') amount = `${Math.abs(diff).toFixed(1)} pts`;
+        else if (k.unit === 'TRY') amount = `${Math.abs((100 * diff) / (k.previous || 1)).toFixed(1)} %`;
+        else amount = Number(Math.abs(diff).toFixed(1)).toLocaleString('en-GB');
+        const good = k.better === 'none' || diff === 0 ? '' : (diff < 0) === (k.better === 'down') ? 'good' : 'bad';
+        return { text: `${arrow} ${amount} vs ${k.compared_to}`, cls: good };
+      },
+      // ----- Plans -----
+      async openPlans() {
+        this.plansError = null;
+        await this.loadPlans();
+        this.plansModal = true;
+      },
+      show(p) {
+        this.planChoice = p.status === 'approved' ? '' : String(p.id);
+        this.plansModal = false;
+        this.load();
+      },
+      async formTargets(plan) {
+        const actual = await api.get('/api/analytics/workforce-plans/headcount-today');
+        const target = Object.fromEntries((plan?.targets || []).map((t) => [t.department_id, t.headcount]));
+        return this.departments.map((dep) => ({ department_id: dep.id, name: dep.name, depth: dep.depth,
+          current: actual[dep.id] ?? 0, headcount: target[dep.id] ?? '' }));
+      },
+      async newPlan() {
+        this.form = { id: null, name: '', horizon_months: 12, revenue_growth_pct: 10, productivity_change_pct: 5,
+          salary_increase_pct: 0, salary_increase_month: 1, note: '', targets: await this.formTargets(null) };
+        this.formError = null;
+        this.plansModal = false;
+        this.formModal = true;
+      },
+      async editPlan(p) {
+        this.form = { ...p, targets: await this.formTargets(p) };
+        this.formError = null;
+        this.plansModal = false;
+        this.formModal = true;
+      },
+      async savePlan() {
+        this.busy = true;
+        this.formError = null;
+        const body = {
+          name: this.form.name, horizon_months: this.form.horizon_months, revenue_growth_pct: Number(this.form.revenue_growth_pct) || 0,
+          productivity_change_pct: Number(this.form.productivity_change_pct) || 0, salary_increase_pct: Number(this.form.salary_increase_pct) || 0,
+          salary_increase_month: this.form.salary_increase_month, note: this.form.note,
+          targets: this.form.targets.filter((t) => t.headcount !== '' && t.headcount !== null).map((t) => ({ department_id: t.department_id, headcount: Number(t.headcount) })),
+        };
+        try {
+          const saved = this.form.id ? await api.request('PUT', `/api/analytics/workforce-plans/${this.form.id}`, body)
+            : await api.post('/api/analytics/workforce-plans', body);
+          Alpine.store('toast').show(`${saved.name} saved as a draft`);
+          this.formModal = false;
+          await this.loadPlans();
+          this.planChoice = String(saved.id);
+          await this.load();
+        } catch (err) {
+          this.formError = err.message;
+        } finally {
+          this.busy = false;
+        }
+      },
+      async approve(p) {
+        try {
+          await api.post(`/api/analytics/workforce-plans/${p.id}/approve`);
+          Alpine.store('toast').show(`${p.name} is now the approved plan`);
+          this.planChoice = '';
+          await this.loadPlans();
+          await this.load();
+        } catch (err) { this.plansError = err.message; Alpine.store('toast').error(err); }
+      },
+      async copy(p) {
+        try {
+          const copy = await api.post(`/api/analytics/workforce-plans/${p.id}/copy`);
+          await this.loadPlans();
+          await this.editPlan(copy);
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async remove(p) {
+        try {
+          await api.delete(`/api/analytics/workforce-plans/${p.id}`);
+          Alpine.store('toast').show(`${p.name} deleted`);
+          if (this.planChoice === String(p.id)) { this.planChoice = ''; await this.load(); }
+          await this.loadPlans();
+        } catch (err) { this.plansError = err.message; }
+      },
+    };
+  }
+</script>
+</body>
+</html>

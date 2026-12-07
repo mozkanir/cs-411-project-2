@@ -168,6 +168,77 @@ def on_enrollment_decided(db, program_title, approved, user_id, **_):
     service.notify(db, user_id, f"Your training request was {verb}", f"{program_title}.", link="/learning.html#mine")
 
 
+def on_workforce_plan_approved(db, plan_name, approver_name, approver_user_id=None, **_):
+    """HR and the other executives learn that the forecast now follows a new plan (Module 3)."""
+    recipients = set(users.active_ids_with_role(db, "hr")) | set(users.active_ids_with_role(db, "executive"))
+    for user_id in sorted(recipients - {approver_user_id}):
+        service.notify(db, user_id, "Workforce plan approved",
+                       f"{approver_name} approved \"{plan_name}\". The workforce forecast now follows its objectives.",
+                       link="/planning.html")
+
+
+def on_attrition_model_trained(db, managers, high_risk, trainer_user_id=None, **_):
+    """Managers learn that someone in their team now has a high risk (never the person themself);
+    HR learns that new risks are available (Module 3, 3.2.3)."""
+    for user_id, count in sorted(managers.items()):
+        if user_id == trainer_user_id:
+            continue
+        who = "Someone in your team has" if count == 1 else f"{count} people in your team have"
+        service.notify(db, user_id, "Attrition risk in your team",
+                       f"{who} a high risk of leaving. Plan a conversation before they decide.",
+                       link="/retention.html?tab=people")
+    for user_id in sorted(set(users.active_ids_with_role(db, "hr")) - {trainer_user_id}):
+        service.notify(db, user_id, "Attrition risks updated",
+                       f"The attrition model was retrained: {high_risk} people have a high risk of leaving.",
+                       link="/retention.html")
+
+
+def on_retention_action_planned(db, employee_name, action_label, due_date, planned_by_hr, planner_user_id,
+                                manager_user_id=None, **_):
+    """HR planned an action: the manager is told. A manager planned one: HR can support it."""
+    body = f"{action_label} for {employee_name}, due {due_date:%d %b %Y}."
+    if planned_by_hr:
+        recipients = {manager_user_id} if manager_user_id else set()
+    else:
+        recipients = set(users.active_ids_with_role(db, "hr"))
+    for user_id in sorted(recipients - {planner_user_id, None}):
+        service.notify(db, user_id, "Retention action planned", body, link="/retention.html?tab=actions")
+
+
+def on_role_suggested(db, employee_user_id, employee_name, position_title, readiness, suggested_by,
+                      suggested_by_hr, suggester_user_id, posting_id=None, manager_user_id=None, **_):
+    """The employee hears of a role that fits their skills (Module 3, 3.2.4); the manager is told when HR
+    suggested it. Deciding to apply stays with the employee."""
+    job = " It is open as an internal job: you can apply." if posting_id else ""
+    service.notify(db, employee_user_id, "A role that fits your skills",
+                   f"{suggested_by} suggests {position_title} for you: you already have {readiness} % of the "
+                   f"required skill levels.{job}", link="/jobs.html" if posting_id else "/career.html")
+    if suggested_by_hr and manager_user_id and manager_user_id != suggester_user_id:
+        service.notify(db, manager_user_id, "Role suggested to your team member",
+                       f"{suggested_by} suggested {position_title} to {employee_name} ({readiness} % ready).",
+                       link="/skills-intelligence.html?tab=roles")
+
+
+def on_scenario_submitted(db, scenario_name, submitted_by, submitter_user_id=None, **_):
+    """The executives are asked to decide on a workforce scenario (Module 3, 3.2.5)."""
+    for user_id in sorted(set(users.active_ids_with_role(db, "executive")) - {submitter_user_id}):
+        service.notify(db, user_id, "Scenario waiting for your decision",
+                       f"{submitted_by} submitted \"{scenario_name}\". Review its impact and accept or reject it.",
+                       link="/scenarios.html")
+
+
+def on_scenario_decided(db, scenario_name, accepted, decided_by, note=None, decider_user_id=None,
+                        creator_user_id=None, **_):
+    """HR and the author learn the decision; an accepted scenario can become a workforce plan."""
+    verb = "accepted" if accepted else "rejected"
+    body = f"{decided_by} {verb} \"{scenario_name}\"." + (f" {note}" if note else "")
+    if accepted:
+        body += " It can now become a workforce plan."
+    recipients = set(users.active_ids_with_role(db, "hr")) | ({creator_user_id} if creator_user_id else set())
+    for user_id in sorted(recipients - {decider_user_id}):
+        service.notify(db, user_id, f"Scenario {verb}", body, link="/scenarios.html")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -193,3 +264,9 @@ def register(bus: EventBus) -> None:
     bus.subscribe("feedback.given", on_feedback_given)
     bus.subscribe("enrollment.requested", on_enrollment_requested)
     bus.subscribe("enrollment.decided", on_enrollment_decided)
+    bus.subscribe("workforce_plan.approved", on_workforce_plan_approved)
+    bus.subscribe("attrition_model.trained", on_attrition_model_trained)
+    bus.subscribe("retention_action.planned", on_retention_action_planned)
+    bus.subscribe("role.suggested", on_role_suggested)
+    bus.subscribe("scenario.submitted", on_scenario_submitted)
+    bus.subscribe("scenario.decided", on_scenario_decided)

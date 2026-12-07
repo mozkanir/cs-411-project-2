@@ -29,7 +29,7 @@ from app.core_hr.leave import service as leave
 from app.core_hr.payroll import repository as repo
 from app.core_hr.payroll.calculator import PayInput, Rates, SalaryPeriod, calculate, money
 from app.core_hr.payroll.models import ComponentKind, PayrollRun, Payslip, RunStatus, SalaryComponent
-from app.core_hr.payroll.schemas import ComponentCreate, PayslipOut, PayslipSummary
+from app.core_hr.payroll.schemas import ComponentCreate, PayslipCost, PayslipOut, PayslipSummary
 from app.database import utcnow
 from app.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from app.pagination import PageParams
@@ -240,6 +240,14 @@ def delete_run(db: Session, actor, run_id: int) -> None:
         db.delete(run)
 
     _atomic(db, work)
+
+
+def approved_costs(db: Session, first: tuple[int, int], last: tuple[int, int]) -> list[PayslipCost]:
+    """Gross pay, overtime pay, bonuses and benefits of every approved payslip from month ``first`` to
+    ``last`` (year, month). Module 3 only shows these as totals of groups (NFR-PRV-08)."""
+    return [PayslipCost(employee_id=eid, year=year, month=month, gross=gross, overtime_pay=overtime,
+                        bonuses=bonuses, benefits=benefits)
+            for eid, year, month, gross, overtime, bonuses, benefits in repo.approved_costs_between(db, first, last)]
 
 
 # ---------- Payslips (FR-CORE-12) ----------

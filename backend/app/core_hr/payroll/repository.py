@@ -71,3 +71,15 @@ def approved_payslips_of(db: Session, employee_id: int) -> list[Payslip]:
             .where(Payslip.employee_id == employee_id, PayrollRun.status == RunStatus.APPROVED)
             .order_by(PayrollRun.year.desc(), PayrollRun.month.desc()))
     return list(db.scalars(stmt).all())
+
+
+def approved_costs_between(db: Session, first: tuple[int, int], last: tuple[int, int]):
+    """Cost columns of the payslips of approved runs from month ``first`` to ``last`` (year, month), as rows."""
+    index = PayrollRun.year * 12 + PayrollRun.month
+    return db.execute(select(
+        Payslip.employee_id, PayrollRun.year, PayrollRun.month, Payslip.gross, Payslip.overtime_pay,
+        Payslip.bonuses, Payslip.benefits,
+    ).join(PayrollRun).where(
+        PayrollRun.status == RunStatus.APPROVED,
+        index >= first[0] * 12 + first[1], index <= last[0] * 12 + last[1],
+    )).all()

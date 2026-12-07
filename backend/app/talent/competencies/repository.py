@@ -59,3 +59,9 @@ def all_employee_levels(db: Session) -> list[EmployeeCompetency]:
 
 def all_position_requirements(db: Session) -> list[PositionCompetency]:
     return list(db.scalars(select(PositionCompetency)))
+
+
+def latest_assessments(db: Session) -> list[tuple[int, object]]:
+    """(employee id, time of the latest change of any of their levels)."""
+    return list(db.execute(select(EmployeeCompetency.employee_id, func.max(EmployeeCompetency.updated_at))
+                           .group_by(EmployeeCompetency.employee_id)).all())

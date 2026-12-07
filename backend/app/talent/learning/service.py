@@ -42,6 +42,7 @@ from app.talent.learning.schemas import (
     EnrollmentOut,
     GapReport,
     ProgramCompetencyOut,
+    ProgramFact,
     ProgramIn,
     ProgramOut,
     Recommendation,
@@ -244,6 +245,20 @@ def training_history(db: Session, employee_id: int | None = None) -> list[dict]:
                              status=EnrollmentStatus.COMPLETED)
     return [{"employee_id": e.employee_id, "program_id": e.program_id, "program_title": e.program.title,
              "completed_at": e.completed_at} for e in items]
+
+
+def program_facts(db: Session) -> list[ProgramFact]:
+    """Open programs with the levels they develop, their seats and their requested and approved
+    participants, in a few queries (Module 3: skills intelligence)."""
+    programs = repo.programs(db, ProgramStatus.OPEN)
+    waiting: dict[int, dict[str, list[int]]] = {p.id: {"requested": [], "approved": []} for p in programs}
+    for e in repo.open_enrollments(db, list(waiting)):
+        waiting[e.program_id][e.status].append(e.employee_id)
+    return [ProgramFact(program_id=p.id, title=p.title, start_date=p.start_date, capacity=p.capacity,
+                        seats_taken=repo.seats_taken(db, p.id),
+                        levels={c.competency_id: c.level_gained for c in p.competencies},
+                        requested=waiting[p.id]["requested"], approved=waiting[p.id]["approved"])
+            for p in programs]
 
 
 # ---------- Skill gaps and recommendations (FR-TAL-15) ----------

@@ -122,3 +122,15 @@ class PayslipOut(PayslipSummary):
     income_tax_rate: Decimal
     social_security_rate: Decimal
     overtime_multiplier: Decimal
+
+
+class PayslipCost(BaseModel):
+    """The cost of one approved payslip, without names (Module 3 analytics aggregates these)."""
+
+    employee_id: int
+    year: int
+    month: int
+    gross: Decimal
+    overtime_pay: Decimal
+    bonuses: Decimal
+    benefits: Decimal

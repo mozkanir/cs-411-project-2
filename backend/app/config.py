@@ -100,6 +100,101 @@ class TalentConfig(BaseModel):
         return criteria
 
 
+class AnalyticsTargets(BaseModel):
+    """Targets of the HR analytics dashboard (FR-ANL-08). An indicator above its target is flagged."""
+
+    turnover_rate: float = Field(default=15.0, gt=0)          # % per year, rolling 12 months
+    absenteeism_rate: float = Field(default=3.5, gt=0)        # % of expected working days, per month
+    vacancy_rate: float = Field(default=8.0, gt=0)            # % of planned seats that are empty
+    time_to_hire_days: float = Field(default=30, gt=0)        # application to hire, average
+    overtime_hours_per_employee: float = Field(default=8, gt=0)  # per month
+
+
+class PlanningConfig(BaseModel):
+    """Workforce planning and forecasting (feature 3.2.2, NFR-MOD-04)."""
+
+    history_months: int = Field(default=12, ge=6, le=24)      # attrition, hiring pace, availability, bonuses
+    horizon_months: int = Field(default=12, ge=6, le=24)      # default forecast horizon
+    interval_z: float = Field(default=1.28, gt=0, le=3)       # headcount range: 1.28 = 80 % interval
+    shrinkage_person_months: int = Field(default=60, ge=0)    # small departments lean on the company attrition rate
+    hiring_pace_factor: float = Field(default=1.5, ge=1)      # warn when the needed pace exceeds the past pace this much
+    cost_months: int = Field(default=3, ge=1, le=12)          # approved payroll months behind the cost per head
+
+
+class AttritionConfig(BaseModel):
+    """Employee retention and attrition prediction (feature 3.2.3, NFR-MOD-05)."""
+
+    training_months: int = Field(default=12, ge=6, le=36)     # person-months the model learns from
+    horizon_months: int = Field(default=12, ge=3, le=24)      # risk = probability of leaving within this period
+    lookback_months: int = Field(default=3, ge=1, le=12)      # overtime and absence before a month
+    # Exits the company decided (or that were planned); the model predicts the others, which retention can prevent.
+    involuntary_reasons: list[str] = Field(default_factory=lambda: ["Dismissal", "End of contract", "Retirement"])
+    high_risk: float = Field(default=0.35, gt=0, lt=1)        # probability within the horizon
+    medium_risk: float = Field(default=0.18, gt=0, lt=1)
+    regularization: float = Field(default=10.0, ge=0)         # L2 penalty on the standardized coefficients
+    folds: int = Field(default=5, ge=2, le=10)                # cross-validation, grouped by person
+    holdout_months: int = Field(default=3, ge=1, le=6)        # backtest: the last months are predicted unseen
+    min_exits: int = Field(default=8, ge=3)                   # voluntary exits needed to train
+    retrain_days: int = Field(default=35, ge=1)               # an older model is flagged as stale
+    high_performer_rating: int = Field(default=4, ge=1, le=5)
+
+    @field_validator("medium_risk")
+    @classmethod
+    def _bands(cls, value, info):
+        if value >= info.data.get("high_risk", 1):
+            raise ValueError("medium_risk must be below high_risk")
+        return value
+
+
+class SkillsConfig(BaseModel):
+    """Skills and talent intelligence (feature 3.2.4, NFR-MOD-06)."""
+
+    ready_now: int = Field(default=90, ge=50, le=100)         # readiness % from which a person is ready now for a role
+    ready_soon: int = Field(default=70, ge=30, le=100)        # … ready after some development
+    expert_level: int = Field(default=4, ge=2, le=5)          # level from which a person is an expert (bench, mentors)
+    min_experts: int = Field(default=2, ge=1)                 # fewer experts in a needed competency = thin bench
+    shortage_coverage: float = Field(default=75, gt=0, le=100)  # % of the people who need a skill reaching the level
+    target_readiness: float = Field(default=85, gt=0, le=100)  # average role readiness the company aims for
+    stale_months: int = Field(default=12, ge=1, le=60)        # an older assessment is flagged as out of date
+    max_matches: int = Field(default=25, ge=5, le=200)        # people listed per role
+
+    @field_validator("ready_soon")
+    @classmethod
+    def _bands(cls, value, info):
+        if value >= info.data.get("ready_now", 101):
+            raise ValueError("ready_soon must be below ready_now")
+        return value
+
+
+class ScenariosConfig(BaseModel):
+    """Scenario analysis and decision support (feature 3.2.5, NFR-MOD-07)."""
+
+    hiring_cost_months: float = Field(default=3.0, ge=0, le=24)    # recruiting, onboarding and ramp-up of a hire, in months of pay
+    severance_months: float = Field(default=3.0, ge=0, le=36)      # severance of a layoff, in months of pay
+    training_cost_per_person: float = Field(default=12000, ge=0)   # default cost of a participant (TRY)
+    overtime_absorption: float = Field(default=0.5, ge=0, le=1)    # share of a capacity difference that shows up as overtime
+    unfilled_revenue_share: float = Field(default=0.5, ge=0, le=1)  # revenue per employee lost for each missing person-month
+    max_changes: int = Field(default=20, ge=1, le=100)             # changes per scenario
+    sensitivity_attrition_pct: float = Field(default=25, gt=0, le=100)  # attrition ± this share in the sensitivity check
+    sensitivity_growth_pts: float = Field(default=5, gt=0, le=50)       # revenue growth ± these points
+    sensitivity_effect_pct: float = Field(default=50, gt=0, le=100)     # behavioural effects (attrition model) ± this share
+
+
+class AnalyticsConfig(BaseModel):
+    """Rules of Module 3 – People Analytics (NFR-MOD-03)."""
+
+    trend_months: int = Field(default=12, ge=3, le=24)
+    # Figures about absence, pay and performance are hidden for smaller groups (NFR-PRV-08).
+    min_group_size: int = Field(default=5, ge=1)
+    # Leave types (codes) that count as absence; other approved leave is planned time off.
+    absence_leave_codes: list[str] = Field(default_factory=lambda: ["SICK"])
+    targets: AnalyticsTargets = AnalyticsTargets()
+    planning: PlanningConfig = PlanningConfig()
+    attrition: AttritionConfig = AttritionConfig()
+    skills: SkillsConfig = SkillsConfig()
+    scenarios: ScenariosConfig = ScenariosConfig()
+
+
 class Settings(BaseModel):
     app: AppConfig = AppConfig()
     security: SecurityConfig = SecurityConfig()
@@ -107,6 +202,7 @@ class Settings(BaseModel):
     leave_types: list[LeaveTypeConfig] = Field(default_factory=_default_leave_types)
     payroll: PayrollConfig = PayrollConfig()
     talent: TalentConfig = TalentConfig()
+    analytics: AnalyticsConfig = AnalyticsConfig()
 
     @property
     def frontend_path(self) -> Path:

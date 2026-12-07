@@ -106,3 +106,16 @@ class GapReport(BaseModel):
     readiness: int  # percent of the required levels the employee already has
     gaps: list[SkillGap]
     recommendations: list[Recommendation]
+
+
+class ProgramFact(BaseModel):
+    """An open training program as Module 3 needs it: what it develops, its seats and who is enrolled."""
+
+    program_id: int
+    title: str
+    start_date: date | None
+    capacity: int | None
+    seats_taken: int
+    levels: dict[int, int] = Field(description="{competency_id: level a participant reaches}")
+    requested: list[int] = Field(description="Employees whose enrollment waits for approval")
+    approved: list[int] = Field(description="Employees approved to attend")

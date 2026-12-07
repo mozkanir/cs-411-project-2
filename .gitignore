@@ -230,3 +230,4 @@ __marimo__/
 # HRM project
 backend/*.db
 backend/uploads/
+backend/*.db.bak*

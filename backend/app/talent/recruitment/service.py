@@ -60,6 +60,7 @@ from app.talent.recruitment.models import (
 )
 from app.talent.recruitment.schemas import (
     ApplicationDetail,
+    ApplicationFact,
     ApplicationSummary,
     HireRequest,
     HireResult,
@@ -74,6 +75,7 @@ from app.talent.recruitment.schemas import (
     RecruitmentSettings,
     Requirement,
     RequisitionCreate,
+    RequisitionFact,
     RequisitionOut,
     ScorecardOut,
     ScorecardSubmit,
@@ -716,6 +718,29 @@ def recruitment_stats(db: Session, start: datetime, end: datetime) -> list[dict]
         days = row.pop("days_to_hire")
         row["average_days_to_hire"] = round(sum(days) / len(days), 1) if days else None
     return list(stats.values())
+
+
+def application_facts(db: Session, settings: Settings, start: datetime, end: datetime) -> list[ApplicationFact]:
+    """Applications received in the period (and older ones hired in it), with the furthest stage each
+    reached, from the recorded stage changes (Module 3: funnel, time to hire, internal hires)."""
+    order = [*open_stages(settings), HIRED]
+    furthest: dict[int, int] = {}
+    for application_id, stage in repo.stage_changes_of_applications(db, start, end):
+        if stage in order:
+            furthest[application_id] = max(furthest.get(application_id, 0), order.index(stage))
+    return [ApplicationFact(
+        application_id=a.id, requisition_id=a.posting.requisition_id, position_id=a.posting.position_id,
+        internal=a.internal, applied_at=a.created_at,
+        stage=a.stage, furthest_stage=order[furthest.get(a.id, 0)],
+        hired_at=a.stage_changed_at if a.stage == HIRED else None, match_score=a.match_score,
+    ) for a in repo.applications_for_analytics(db, start, end)]
+
+
+def requisition_facts(db: Session) -> list[RequisitionFact]:
+    """Every requisition with its seats and dates (Module 3: open requisitions, time to fill)."""
+    return [RequisitionFact(requisition_id=r.id, position_id=r.position_id, status=r.status, seats=r.seats,
+                            filled=r.filled, created_at=r.created_at, decided_at=r.decided_at)
+            for r in repo.all_requisitions(db)]
 
 
 def register_screener(screener) -> None:

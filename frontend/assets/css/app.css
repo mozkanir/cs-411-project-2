@@ -269,3 +269,57 @@ table.table { width: 100%; border-collapse: collapse; }
   .main { padding: 0; }
   .card { box-shadow: none; border: 1px solid #ddd; break-inside: avoid; }
 }
+
+/* ---------- Charts and KPI tiles (analytics, see assets/js/charts.js) ---------- */
+.chart-box { position: relative; width: 100%; min-height: 60px; outline: none; border-radius: var(--r-sm); }
+.chart-box:focus-visible { box-shadow: 0 0 0 2px var(--blue-soft), 0 0 0 3px var(--blue); }
+.chart-box svg, .spark svg { display: block; overflow: visible; font-family: var(--font); width: auto; height: auto; } /* not the 18px icon size */
+.chart-box text { font-variant-numeric: tabular-nums; }
+.chart-tip {
+  position: absolute; z-index: 4; pointer-events: none; min-width: 140px; background: var(--surface);
+  border-radius: var(--r-sm); padding: 8px 10px; box-shadow: 0 0 0 1px var(--line), 0 10px 24px #0e0f121f; font-size: 12.5px;
+}
+.chart-tip-title { color: var(--ink-3); font-weight: 600; font-size: 11.5px; margin-bottom: 4px; }
+.chart-tip-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.chart-tip-row i { width: 12px; height: 2px; border-radius: 2px; flex: none; }
+.chart-tip-row b { font-weight: 700; color: var(--ink); }
+.chart-tip-row span { color: var(--ink-3); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i.rect { width: 10px; height: 10px; border-radius: 3px; }
+.chart-legend i.line { width: 14px; height: 2px; border-radius: 2px; }
+.chart-legend i.line.dashed { height: 0; border-top: 2px dashed currentColor; border-radius: 0; }
+.chart-legend i.band { width: 14px; height: 10px; border-radius: 3px; opacity: .35; }
+.chart-empty { padding: 36px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
+
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.kpi { padding: 18px 18px 12px; gap: 4px; }
+.kpi-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); min-height: 26px; }
+.kpi-head > span:first-child { white-space: nowrap; }
+.kpi-value { font-size: 30px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.15; }
+.kpi-value small { font-size: 14px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; margin-left: 3px; }
+.kpi-delta { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.kpi-delta.good { color: #0f7a4f; }
+.kpi-delta.bad { color: #c4343a; }
+.kpi-note { font-size: 12px; color: var(--ink-3); }
+.kpi-hidden { font-size: 12.5px; color: var(--ink-3); padding: 10px 0; }
+.kpi .spark { margin-top: auto; padding-top: 6px; height: 40px; }
+
+.status-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 99px; white-space: nowrap; }
+.status-chip.ok { background: var(--green-soft); color: #0f7a4f; }
+.status-chip.warning { background: var(--orange-soft); color: #b8501f; }
+.status-chip.critical { background: var(--red-soft); color: #c4343a; }
+.status-chip.info { background: var(--blue-soft); color: var(--blue); }
+
+.hbars { display: grid; gap: 10px; }
+.hbar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.hbar > span:first-child { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar .track { height: 12px; }
+.hbar .track i { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
+.hbar b { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.figures div { background: var(--bg); border-radius: var(--r-md); padding: 12px 14px; }
+.figures small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 600; }
+.figures b { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.figures span { display: block; font-size: 12px; color: var(--ink-3); }
+.refetching { opacity: .55; transition: opacity .2s ease; pointer-events: none; }

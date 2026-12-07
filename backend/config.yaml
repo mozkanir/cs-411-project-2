@@ -47,3 +47,54 @@ talent:
   candidate_retention_months: 12     # rejected candidates are anonymized after this period (NFR-PRV-07)
   feedback_anonymity_threshold: 3    # 360-degree results are shown from this many answers (NFR-PRV-06)
   high_potential_min_rating: 4       # minimum performance rating for high potential (FR-TAL-17)
+
+analytics:
+  # Module 3 – People Analytics & Workforce Intelligence (NFR-MOD-03)
+  trend_months: 12                   # default length of the dashboard trends (3–24)
+  min_group_size: 5                  # absence, pay and performance figures of smaller groups are hidden (NFR-PRV-08)
+  absence_leave_codes: [SICK]        # leave that counts as absence; other approved leave is planned time off
+  targets:                           # indicators above their target are flagged on the dashboard (FR-ANL-08)
+    turnover_rate: 15.0              # % per year (rolling 12 months)
+    absenteeism_rate: 3.5            # % of expected working days in a month
+    vacancy_rate: 8.0                # % of planned seats that are empty
+    time_to_hire_days: 30            # average days from application to hire
+    overtime_hours_per_employee: 8   # per month
+  planning:                          # workforce planning and forecasting (3.2.2, NFR-MOD-04)
+    history_months: 12               # attrition, hiring pace, availability and bonuses are measured over this period
+    horizon_months: 12               # default forecast horizon (6–24 months)
+    interval_z: 1.28                 # width of the headcount range: 1.28 = 80 % interval
+    shrinkage_person_months: 60      # small departments' attrition rate leans on the company rate
+    hiring_pace_factor: 1.5          # warn when the needed hiring pace exceeds the past pace by this factor
+    cost_months: 3                   # latest approved payroll months behind the cost per head
+  attrition:                         # retention and attrition prediction (3.2.3, NFR-MOD-05)
+    training_months: 12              # the model learns from the person-months of this period
+    horizon_months: 12               # risk = probability of a voluntary exit within this period
+    lookback_months: 3               # overtime and absence are measured over the months before
+    involuntary_reasons: [Dismissal, End of contract, Retirement]   # not predicted: the company decided
+    high_risk: 0.35                  # probability from which a person has a high risk
+    medium_risk: 0.18
+    regularization: 10.0             # L2 penalty: keeps the model simple and its risks modest with few exits
+    folds: 5                         # cross-validation folds (grouped by person)
+    holdout_months: 3                # backtest: the last months are predicted by a model that never saw them
+    min_exits: 8                     # voluntary exits needed to train a model
+    retrain_days: 35                 # an older model is flagged as stale
+    high_performer_rating: 4         # rating from which an at-risk person is a regretted loss
+  skills:                            # skills and talent intelligence (3.2.4, NFR-MOD-06)
+    ready_now: 90                    # readiness % (share of a role's required levels) from which a person is ready now
+    ready_soon: 70                   # … ready after some development (must be below ready_now)
+    expert_level: 4                  # level from which a person is an expert: bench strength and mentors
+    min_experts: 2                   # a needed competency with fewer experts has a thin bench
+    shortage_coverage: 75            # a competency is short when fewer of the people who need it reach the level (%)
+    target_readiness: 85             # average role readiness the company aims for (%)
+    stale_months: 12                 # assessments older than this are flagged as out of date
+    max_matches: 25                  # people listed per role in the matching view
+  scenarios:                         # scenario analysis and decision support (3.2.5, NFR-MOD-07)
+    hiring_cost_months: 3            # recruiting, onboarding and ramp-up of a hire, in months of pay
+    severance_months: 3              # severance of a layoff, in months of pay
+    training_cost_per_person: 12000  # default cost of a training participant (TRY)
+    overtime_absorption: 0.5         # share of a capacity difference that shows up as overtime (fewer people: more overtime)
+    unfilled_revenue_share: 0.5      # share of revenue per employee lost for each person-month of unfilled work
+    max_changes: 20                  # changes in one scenario
+    sensitivity_attrition_pct: 25    # sensitivity check: attrition ± 25 %
+    sensitivity_growth_pts: 5        # … revenue growth ± 5 points
+    sensitivity_effect_pct: 50       # … behavioural effects of the attrition model ± 50 %

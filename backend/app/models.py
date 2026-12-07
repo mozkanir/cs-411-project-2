@@ -20,3 +20,8 @@ from app.talent.onboarding import models as onboarding_models  # noqa: F401
 from app.talent.performance import models as performance_models  # noqa: F401
 from app.talent.learning import models as learning_models  # noqa: F401
 from app.talent.career import models as career_models  # noqa: F401
+from app.analytics.business import models as business_models  # noqa: F401
+from app.analytics.planning import models as planning_models  # noqa: F401
+from app.analytics.attrition import models as attrition_models  # noqa: F401
+from app.analytics.skills import models as skills_models  # noqa: F401
+from app.analytics.scenarios import models as scenario_models  # noqa: F401
