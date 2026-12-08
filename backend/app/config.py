@@ -7,15 +7,18 @@ results later.
 """
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from fastapi import Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = BACKEND_DIR / "config.yaml"
+ENV_FILE: Path | None = BACKEND_DIR / ".env"  # secrets of this installation, not in git; None: do not read one
 
 ENV_OVERRIDES = {
     "HRM_SECRET_KEY": "secret_key",
@@ -195,6 +198,96 @@ class AnalyticsConfig(BaseModel):
     scenarios: ScenariosConfig = ScenariosConfig()
 
 
+PRIMARY_MODEL = "qwen/qwen3.8-27b"
+FALLBACK_MODEL = "openai/gpt-oss-120b"
+
+
+class LLMTaskConfig(BaseModel):
+    """Which model does a task, and how long its answer may be (short answers are fast answers)."""
+
+    model: str = PRIMARY_MODEL
+    max_output_tokens: int = Field(default=700, ge=50, le=8000)
+
+
+class LLMTasksConfig(BaseModel):
+    copilot: LLMTaskConfig = LLMTaskConfig()
+    extraction: LLMTaskConfig = LLMTaskConfig()
+    explanation: LLMTaskConfig = LLMTaskConfig()
+    sentiment: LLMTaskConfig = LLMTaskConfig(max_output_tokens=1500)
+
+    def of(self, task: str) -> LLMTaskConfig:
+        return getattr(self, str(task))
+
+
+class LLMConfig(BaseModel):
+    """The language model behind Module 4 (NFR-MOD-08, AD-26, AD-27)."""
+
+    # groq: the open-weight model served by Groq; local: a server of the customer with the same
+    # chat-completions protocol (Ollama, vLLM, …); fake: rules only. Groq without GROQ_API_KEY behaves
+    # like fake (offline mode).
+    provider: Literal["groq", "local", "fake"] = "groq"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    local_base_url: str = "http://localhost:11434/v1"
+    api_key: SecretStr | None = None                          # only from GROQ_API_KEY (environment or .env)
+    tasks: LLMTasksConfig = LLMTasksConfig()
+    fallback_model: str | None = FALLBACK_MODEL               # used when the task's model is gone or keeps failing
+    # The least thinking each model supports; models that are not listed get no such parameter.
+    reasoning_effort: dict[str, str] = Field(default_factory=lambda: {PRIMARY_MODEL: "none", FALLBACK_MODEL: "low"})
+    timeout_seconds: float = Field(default=12, gt=0, le=300)  # one attempt
+    total_seconds: float = Field(default=30, gt=0, le=600)    # all attempts with both models, then offline mode
+    max_retries: int = Field(default=2, ge=0, le=10)          # per model, after the first attempt
+    backoff_seconds: float = Field(default=1, ge=0, le=60)    # doubles with every retry
+    cooldown_seconds: float = Field(default=30, ge=0)         # a model that kept failing is not tried for this long
+    model_gone_seconds: float = Field(default=600, ge=0)      # … and one the provider no longer offers
+    log_payloads: bool = False                                # development only: print the redacted payloads
+
+
+class CopilotConfig(BaseModel):
+    """The HR Copilot (4.2.1)."""
+
+    retriever: Literal["bm25"] = "bm25"                       # the strategy that finds policy passages (AD-29)
+    passages: int = Field(default=4, ge=1, le=10)             # passages sent with a question
+    passage_chars: int = Field(default=700, ge=200, le=3000)  # length of a passage; used when a policy is saved
+    # Share of a question's meaning a passage must cover; below it the answer is "I don't know".
+    min_relevance: float = Field(default=0.35, ge=0, le=1)
+    earlier_questions: int = Field(default=2, ge=0, le=5)     # sent along, so follow-up questions are understood
+    action_minutes: int = Field(default=10, ge=1, le=60)      # a proposed action expires after this time
+    history_days: int = Field(default=180, ge=1)              # older conversations are deleted
+
+
+class WorkflowsConfig(BaseModel):
+    """Workflow automation and document intake (4.2.2)."""
+
+    definitions_dir: str = "./workflows"                      # the YAML files (NFR-MOD-09)
+    tick_seconds: float = Field(default=30, ge=0, le=3600)    # how often deadlines and timers are checked; 0: never
+    document_days: int = Field(default=90, ge=1)              # uploaded files are deleted after this time
+
+
+class DecisionsConfig(BaseModel):
+    """AI-powered decision support (4.2.3)."""
+
+    max_options: int = Field(default=5, ge=2, le=10)          # options in a memo
+    history_days: int = Field(default=730, ge=1)              # older memos and decisions are deleted
+
+
+class EngagementConfig(BaseModel):
+    """Surveys and recognition programs (4.2.4)."""
+
+    # k: results need this many responses. Copied into a survey when it is published (NFR-PRV-14).
+    min_responses: int = Field(default=5, ge=3, le=50)
+    analysis_batch: int = Field(default=20, ge=1, le=50)      # free texts per call to the model
+
+
+class AIConfig(BaseModel):
+    """Rules of Module 4 – AI-Powered HR Experience & Process Automation."""
+
+    llm: LLMConfig = LLMConfig()
+    copilot: CopilotConfig = CopilotConfig()
+    workflows: WorkflowsConfig = WorkflowsConfig()
+    decisions: DecisionsConfig = DecisionsConfig()
+    engagement: EngagementConfig = EngagementConfig()
+
+
 class Settings(BaseModel):
     app: AppConfig = AppConfig()
     security: SecurityConfig = SecurityConfig()
@@ -203,6 +296,7 @@ class Settings(BaseModel):
     payroll: PayrollConfig = PayrollConfig()
     talent: TalentConfig = TalentConfig()
     analytics: AnalyticsConfig = AnalyticsConfig()
+    ai: AIConfig = AIConfig()
 
     @property
     def frontend_path(self) -> Path:
@@ -212,6 +306,35 @@ class Settings(BaseModel):
     def uploads_path(self) -> Path:
         return (BACKEND_DIR / self.app.uploads_dir).resolve()
 
+    @property
+    def workflows_path(self) -> Path:
+        return (BACKEND_DIR / self.ai.workflows.definitions_dir).resolve()
+
+
+# KEY=VALUE, KEY="VALUE" or KEY='VALUE', each with an optional comment after a space.
+_ENV_LINE = re.compile(r"""([A-Za-z_]\w*)\s*=\s*
+    (?: "(?P<double>[^"]*)" | '(?P<single>[^']*)' | (?P<plain>(?!(?<=\s)\#)[^\s"'].*?)? )
+    \s*(?:(?<=\s)\#.*)?""", re.VERBOSE)
+
+
+def read_env_file(path: Path | None) -> dict[str, str]:
+    """The values of a .env file (NFR-SEC-08). Errors name the line, never its content: it may be a secret."""
+    if path is None or not path.exists():
+        return {}
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} must be saved as UTF-8") from None
+    values = {}
+    for number, line in enumerate(map(str.strip, lines), start=1):
+        if not line or line.startswith("#"):
+            continue
+        match = _ENV_LINE.fullmatch(line)
+        if match is None:
+            raise ValueError(f"{path.name}, line {number}: expected KEY=VALUE")
+        values[match[1]] = match["double"] or match["single"] or match["plain"] or ""
+    return values
+
 
 def load_settings(path: Path | None = None) -> Settings:
     """Load settings from a YAML file; missing keys fall back to defaults."""
@@ -220,12 +343,19 @@ def load_settings(path: Path | None = None) -> Settings:
     if path.exists():
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
-    # Secrets never live in the config file: they come from the environment.
+    # Secrets never live in the config file: they come from the environment, or from .env for what is not set there.
+    env = {**read_env_file(ENV_FILE), **os.environ}
     security = data.setdefault("security", {}) or {}
     data["security"] = security
     for env_name, key in ENV_OVERRIDES.items():
-        if os.environ.get(env_name):
-            security[key] = os.environ[env_name]
+        if env.get(env_name):
+            security[key] = env[env_name]
+    ai = data["ai"] = data.get("ai") or {}
+    llm = ai["llm"] = ai.get("llm") or {}
+    if "api_key" in llm:
+        raise ValueError("ai.llm.api_key does not belong in the config file: set GROQ_API_KEY instead")
+    if env.get("GROQ_API_KEY"):
+        llm["api_key"] = env["GROQ_API_KEY"]
 
     return Settings.model_validate(data)
 

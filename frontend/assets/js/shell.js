@@ -37,6 +37,13 @@ const ICONS = {
   pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   branch: '<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.5-11.2 7"/>',
+  spark: '<path d="M11 4l1.8 4.7 4.7 1.8-4.7 1.8L11 17l-1.8-4.7-4.7-1.8 4.7-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>',
+  book: '<path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"/><path d="M5 18a2 2 0 0 1 2-2h12M9 8h6"/>',
+  flow: '<circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="5" cy="18" r="2.2"/><path d="M7.2 6H12a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2h.8M7.2 18H12a2 2 0 0 0 2-2v-2"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M12 10v6"/>',
+  scale: '<path d="M12 4v16M7 20h10M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z"/>',
+  award: '<circle cx="12" cy="9" r="5.5"/><path d="m8.5 13.5-1.5 7 5-2.5 5 2.5-1.5-7"/>',
+  heart: '<path d="M12 20s-8-4.8-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.2 12 20 12 20z"/>',
   org: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
 };
 
@@ -108,6 +115,21 @@ const NAV = [
       { key: 'retention', label: 'Attrition risk', href: '/retention.html', icon: 'pulse' },
       { key: 'skills-intel', label: 'Skills intelligence', href: '/skills-intelligence.html', icon: 'grid' },
       { key: 'scenarios', label: 'Scenario analysis', href: '/scenarios.html', icon: 'branch', roles: ['hr', 'executive'] },
+    ],
+  },
+  {
+    label: 'Assistant',
+    roles: ['employee', 'manager', 'hr', 'recruiter', 'payroll', 'executive', 'admin'],
+    items: [
+      { key: 'copilot', label: 'HR Copilot', href: '/copilot.html', icon: 'spark' },
+      { key: 'policies', label: 'Company policies', href: '/policies.html', icon: 'book' },
+      { key: 'workflows', label: 'Workflows', href: '/workflows.html', icon: 'flow' },
+      { key: 'workflow-definitions', label: 'Workflow definitions', href: '/workflow-definitions.html', icon: 'org', roles: ['hr'] },
+      { key: 'documents', label: 'Medical reports', href: '/documents.html', icon: 'file', roles: ['employee'] },
+      { key: 'decisions', label: 'Decision support', href: '/decisions.html', icon: 'scale', roles: ['hr', 'manager', 'recruiter', 'executive'] },
+      { key: 'surveys', label: 'Surveys', href: '/surveys.html', icon: 'chat' },
+      { key: 'recognition', label: 'Recognition', href: '/recognition.html', icon: 'award' },
+      { key: 'engagement', label: 'Engagement', href: '/engagement.html', icon: 'heart', roles: ['hr', 'executive', 'manager'] },
     ],
   },
   {

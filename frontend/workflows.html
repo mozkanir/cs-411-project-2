@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflows · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .wf-title b { display: block; font-weight: 650; }
+    .wf-title small { color: var(--ink-3); }
+    .steps { list-style: none; margin: 0; padding: 0; }
+    .steps li { position: relative; padding: 0 0 18px 26px; }
+    .steps li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); }
+    .steps li::after { content: ""; position: absolute; left: 8.5px; top: 20px; bottom: -2px; width: 1px; background: var(--line-2); }
+    .steps li:last-child::after { display: none; }
+    .steps li.approved::before, .steps li.done::before { background: var(--green); }
+    .steps li.rejected::before, .steps li.failed::before { background: var(--red); }
+    .steps li.waiting::before { background: var(--blue); box-shadow: 0 0 0 4px var(--blue-soft); }
+    .steps li.escalated::before { background: var(--orange); }
+    .steps .line { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+    .steps small { color: var(--ink-3); display: block; }
+    .steps .note { font-size: 13px; background: var(--bg); border-radius: var(--r-sm); padding: 8px 12px; margin-top: 6px; white-space: pre-line; }
+    .data { display: grid; grid-template-columns: 180px 1fr; gap: 8px 14px; font-size: 13.5px; margin: 0 0 20px; }
+    .data dt { color: var(--ink-3); }
+    .data dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+    .pick { display: block; width: 100%; text-align: left; border: 0; background: var(--bg); border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 8px; }
+    .pick:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+    .pick b { display: block; }
+    .pick span { font-size: 13px; color: var(--ink-3); }
+    @media (max-width: 560px) { .data { grid-template-columns: 1fr; gap: 2px; } .data dd { margin-bottom: 8px; } }
+  </style>
+</head>
+<body data-page="workflows" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="workflowsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>Workflows</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'mine' && 'on'" @click="show('mine')">My requests</button>
+          <button :class="tab === 'inbox' && 'on'" @click="show('inbox')">To decide <span x-show="inbox.length" x-text="`(${inbox.length})`"></span></button>
+          <button :class="tab === 'all' && 'on'" x-show="isHR" @click="show('all')">All</button>
+        </div>
+        <button class="btn" x-show="startable.length" @click="openStart()">New request</button>
+      </div>
+    </div>
+
+    <article class="card flush rise">
+      <div class="toolbar" x-show="tab !== 'inbox'">
+        <select class="input" aria-label="Status" x-model="status" @change="page = 1; load()">
+          <option value="">Every status</option>
+          <template x-for="(label, key) in AI.workflow" :key="key"><option :value="key" x-text="label"></option></template>
+        </select>
+        <span class="muted" style="font-size:13px" x-text="AI.plural(total, 'request')"></span>
+      </div>
+      <div class="table-wrap" x-show="rows().length"><table class="table">
+        <thead><tr><th>Request</th><th x-show="tab !== 'mine'">From</th><th>Current step</th><th>Status</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="w in rows()" :key="w.id">
+          <tr>
+            <td class="wf-title"><b x-text="w.workflow_name"></b><small x-text="`started ${fmt.ago(w.created_at)}`"></small></td>
+            <td x-show="tab !== 'mine'" x-text="w.requester_name"></td>
+            <td class="wf-title"><span x-text="w.step_title || '—'"></span>
+              <small x-show="w.waiting_for || w.due_at" x-text="[w.waiting_for && `waits for ${w.waiting_for}`, w.due_at && `until ${fmt.dateTime(w.due_at)}`].filter(Boolean).join(' · ')"></small></td>
+            <td><span class="chip" :class="AI.workflowChip[w.status]" x-text="AI.workflow[w.status]"></span>
+              <span class="chip orange" x-show="w.escalated">Escalated</span></td>
+            <td class="right"><button class="btn sm" :class="tab !== 'inbox' && 'light'" @click="openDetail(w.id)" x-text="tab === 'inbox' ? 'Decide' : 'Open'"></button></td>
+          </tr>
+        </template></tbody>
+      </table></div>
+      <div class="empty" x-show="loaded && !rows().length">
+        <b x-text="{ inbox: 'Nothing to decide', mine: 'No requests', all: 'No requests' }[tab]"></b>
+        <span x-text="{ inbox: 'Requests that wait for you appear here.', mine: 'Start one with “New request”.', all: 'Requests of all employees appear here.' }[tab]"></span>
+      </div>
+      <div class="pager" x-show="tab !== 'inbox' && total > size">
+        <span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+        <div class="actions"><button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+          <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button></div>
+      </div>
+    </article>
+
+    <!-- New request: the form comes from the workflow definition -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'start'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" style="max-width:560px" @submit.prevent="start" novalidate>
+        <h2 x-text="chosen ? chosen.name : 'New request'"></h2>
+        <p class="sub" x-text="chosen ? chosen.description : 'What do you need?'"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-if="!chosen"><div>
+          <template x-for="w in startable" :key="w.key"><button type="button" class="pick" @click="choose(w)"><b x-text="w.name"></b><span x-text="w.description"></span></button></template>
+        </div></template>
+        <template x-for="f in chosen?.fields || []" :key="`${round}-${f.name}`">
+          <div class="field">
+            <label :for="`f-${f.name}`" x-show="f.type !== 'boolean'"><span x-text="f.label"></span> <span class="muted" x-show="!f.required">(optional)</span></label>
+            <template x-if="['text', 'number', 'date'].includes(f.type)"><input class="input" :id="`f-${f.name}`" :type="f.type" step="any" x-model="data[f.name]"></template>
+            <template x-if="f.type === 'long_text'"><textarea class="input" rows="3" :id="`f-${f.name}`" x-model="data[f.name]"></textarea></template>
+            <template x-if="f.type === 'boolean'"><label class="check"><input type="checkbox" x-model="data[f.name]"><span x-text="f.label"></span></label></template>
+            <template x-if="f.type === 'choice'"><select class="input" :id="`f-${f.name}`" x-model="data[f.name]"><option value="">Choose…</option>
+              <template x-for="o in f.options" :key="o"><option :value="o" x-text="o"></option></template></select></template>
+            <template x-if="f.type === 'position'"><select class="input" :id="`f-${f.name}`" x-model="data[f.name]"><option value="">Choose…</option>
+              <template x-for="p in positions" :key="p.id"><option :value="p.id" x-text="`${p.department_name ? `${p.department_name}: ` : ''}${hr.positionLabel(p)}`"></option></template></select></template>
+            <template x-if="f.type === 'employee'">
+              <div class="picker" x-data="colleaguePicker((p) => { data[f.name] = p ? p.employee_id : ''; })">
+                <div class="picked" x-show="chosen"><b x-text="chosen?.full_name"></b><button type="button" class="link-btn" @click="choose(null)">Change</button></div>
+                <input class="input" :id="`f-${f.name}`" x-show="!chosen" x-model="query" @input.debounce.250ms="find()" placeholder="Search by name" autocomplete="off">
+                <div class="picker-menu" x-show="people.length">
+                  <template x-for="p in people" :key="p.employee_id"><button type="button" @click="choose(p)"><span><b x-text="p.full_name"></b><small x-text="`${p.position_title} · ${p.department_name}`"></small></span></button></template>
+                </div>
+              </div>
+            </template>
+            <span class="hint" x-show="f.help" x-text="f.help"></span>
+          </div>
+        </template>
+        <div class="modal-foot">
+          <button type="button" class="btn light left" x-show="chosen && startable.length > 1" @click="chosen = null; error = ''">Back</button>
+          <button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" x-show="chosen" :disabled="busy">Send</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- One request with its history -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'detail'" x-cloak @keydown.escape.window="closeDetail()" @click.self="closeDetail()">
+      <template x-if="detail"><div class="modal" role="dialog" aria-modal="true" style="max-width:680px">
+        <div class="card-head" style="align-items:start">
+          <div><h2 x-text="detail.workflow_name"></h2><small class="muted" x-text="`${detail.requester_name} · ${fmt.dateTime(detail.created_at)}${detail.started_by === 'manual' ? '' : ' · started automatically'}`"></small></div>
+          <span class="chip" :class="AI.workflowChip[detail.status]" x-text="AI.workflow[detail.status]"></span>
+        </div>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="form-error" x-show="detail.error" x-text="`The last step was refused: ${detail.error}`"></div>
+        <dl class="data">
+          <template x-for="(f, i) in detail.fields.flatMap((f) => [{ ...f, dt: true }, f])" :key="i"><div style="display:contents"><dt x-show="f.dt" x-text="f.label"></dt><dd x-show="!f.dt" x-text="f.value"></dd></div></template>
+        </dl>
+        <p x-show="detail.document_id"><a class="btn light sm" :href="`/api/intake-documents/${detail.document_id}/file`">Open the medical report</a>
+          <span class="muted" style="font-size:12.5px">Every access is recorded.</span></p>
+        <ol class="steps">
+          <template x-for="s in detail.history" :key="s.id">
+            <li :class="s.status">
+              <div class="line"><b x-text="s.title"></b><span class="chip" :class="AI.stepChip[s.status]" x-text="AI.step[s.status]"></span></div>
+              <small x-text="stepLine(s)"></small>
+              <div class="note" x-show="s.comment" x-text="s.comment"></div>
+            </li>
+          </template>
+        </ol>
+        <div class="field" x-show="detail.step_id"><label for="comment">Comment <span class="muted">(required to reject)</span></label>
+          <textarea class="input" id="comment" rows="2" maxlength="1000" x-model="comment"></textarea></div>
+        <div class="modal-foot">
+          <button class="btn danger left" x-show="detail.can_cancel && !confirmCancel" @click="confirmCancel = true">Cancel request</button>
+          <button class="btn danger left" x-show="detail.can_cancel && confirmCancel" :disabled="busy" @click="act('cancel', 'Request cancelled')">Really cancel it?</button>
+          <button class="btn light" @click="closeDetail()">Close</button>
+          <button class="btn" x-show="detail.can_retry" :disabled="busy" @click="act('retry', 'Tried again')">Try again</button>
+          <button class="btn danger" x-show="detail.step_id" :disabled="busy || !comment.trim()" @click="decide(false)">Reject</button>
+          <button class="btn" x-show="detail.step_id" :disabled="busy" @click="decide(true)" x-text="detail.approve_label"></button>
+        </div>
+      </div></template>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function workflowsPage() {
+    return {
+      AI, hr, ...aiActions(), isHR: false, tab: 'mine', status: '', startable: [], inbox: [], items: [], total: 0, page: 1, size: 20,
+      loaded: false, chosen: null, round: 0, data: {}, positions: [], detail: null, comment: '', confirmCancel: false,
+
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr');
+        const id = Number(new URLSearchParams(location.search).get('id'));
+        try {
+          [this.startable, this.inbox] = await Promise.all([api.get('/api/workflows'), api.get('/api/workflows/inbox')]);
+        } catch (err) { Alpine.store('toast').error(err); }
+        const hash = location.hash.slice(1);
+        this.tab = hash === 'inbox' || (hash === 'all' && this.isHR) ? hash : (hash !== 'mine' && this.inbox.length ? 'inbox' : 'mine');
+        await this.load();
+        if (id) this.openDetail(id);
+      },
+      rows() { return this.tab === 'inbox' ? this.inbox : this.items; },
+      show(tab) {
+        this.tab = tab;
+        this.page = 1;
+        this.items = [];
+        history.replaceState(null, '', `#${tab}`);
+        return this.load();
+      },
+      async load() {
+        const tab = this.tab;
+        this.loaded = false;
+        try {
+          if (tab === 'inbox') this.inbox = await api.get('/api/workflows/inbox');
+          else {
+            const result = await api.get('/api/workflows/instances', { scope: tab, status: this.status, page: this.page, size: this.size });
+            if (tab !== this.tab) return; // another tab was opened meanwhile
+            this.items = result.items;
+            this.total = result.total;
+          }
+          this.loaded = true;
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+
+      openStart() {
+        this.chosen = null;
+        this.open('start');
+        if (this.startable.length === 1) this.choose(this.startable[0]);
+      },
+      async choose(workflow) {
+        this.error = '';
+        this.data = Object.fromEntries(workflow.fields.map((f) => [f.name, f.type === 'boolean' ? false : '']));
+        if (workflow.fields.some((f) => f.type === 'position') && !this.positions.length) {
+          try { this.positions = await api.get('/api/positions'); } catch (err) { this.error = err.message; }
+        }
+        this.round++; // a new form: no picker keeps its last choice
+        this.chosen = workflow;
+      },
+      async start() {
+        if (!this.chosen) return;
+        const data = Object.fromEntries(Object.entries(this.data).filter(([, v]) => v !== '' && v !== null));
+        this.chosen.fields.forEach((f) => { if (['number', 'position'].includes(f.type) && f.name in data) data[f.name] = Number(data[f.name]); });
+        const detail = await this.run(() => api.post('/api/workflows/instances', { workflow: this.chosen.key, data }), 'Request sent');
+        if (!detail) return;
+        this.status = '';
+        await this.show('mine');
+        this.showDetail(detail);
+      },
+
+      showDetail(detail) {
+        this.detail = detail;
+        this.comment = '';
+        this.confirmCancel = false;
+        this.open('detail');
+      },
+      async openDetail(id) {
+        const detail = await this.run(() => api.get(`/api/workflows/instances/${id}`));
+        if (detail) this.showDetail(detail);
+      },
+      closeDetail() {
+        this.modal = null;
+        if (location.search) history.replaceState(null, '', `${location.pathname}#${this.tab}`);
+      },
+      async update(action, message) {
+        const detail = await this.run(action, message);
+        if (!detail) return;
+        this.showDetail(detail);
+        this.load();
+        if (this.tab !== 'inbox') this.inbox = await api.get('/api/workflows/inbox');
+      },
+      decide(approve) {
+        return this.update(() => api.post(`/api/workflows/steps/${this.detail.step_id}/${approve ? 'approve' : 'reject'}`,
+          { comment: this.comment.trim() || null }), approve ? 'Decision saved' : 'Request rejected');
+      },
+      act(what, message) { return this.update(() => api.post(`/api/workflows/instances/${this.detail.id}/${what}`), message); },
+      stepLine(s) {
+        const parts = [];
+        if (s.decided_by_name) parts.push(`by ${s.decided_by_name}`);
+        else if (s.who) parts.push(`${s.status === 'waiting' ? 'waits for' : 'asked:'} ${s.who}`);
+        if (s.status === 'waiting' && s.due_at) parts.push(`until ${fmt.dateTime(s.due_at)}`);
+        if (s.finished_at) parts.push(fmt.dateTime(s.finished_at));
+        if (s.escalated) parts.push('escalated');
+        return parts.join(' · ');
+      },
+    };
+  }
+</script>
+</body>
+</html>

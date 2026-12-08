@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Medical reports · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .drop { border: 2px dashed var(--line-2); border-radius: var(--r-lg); padding: 34px 20px; text-align: center; cursor: pointer; display: block; background: var(--surface); }
+    .drop.over, .drop:hover, .drop:focus-within { border-color: var(--ink); }
+    .drop b { display: block; font-size: 16px; margin-bottom: 4px; }
+    .how { display: grid; gap: 12px; font-size: 13.5px; color: var(--ink-2); }
+    .how b { color: var(--ink); }
+  </style>
+</head>
+<body data-page="documents" data-roles="employee">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="documentsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head"><div><div class="eyebrow">Assistant</div><h1>Medical reports</h1></div></div>
+
+    <section class="bento" style="margin-bottom:14px">
+      <div class="span-7 rise">
+        <label class="drop" :class="over && 'over'" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="over = false; upload($event.dataTransfer.files[0])">
+          <b x-text="busy && !modal ? 'Reading the document…' : 'Upload your medical report'"></b>
+          <span class="muted">Drop the file here or click to choose it: PDF, PNG, JPEG or text</span>
+          <input type="file" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,.txt" :disabled="busy" @change="upload($event.target.files[0]); $event.target.value = ''">
+        </label>
+      </div>
+      <article class="card span-5 rise"><div class="how">
+        <div><b>1. Upload.</b> Only the dates and the issuer are taken from the report. The diagnosis is left out.</div>
+        <div><b>2. Check.</b> You confirm or correct the dates. Photos and scans are filled in by hand.</div>
+        <div><b>3. Done.</b> HR compares the dates with the report, then your sick leave request goes to your manager. Your manager never sees the report.</div>
+      </div></article>
+    </section>
+
+    <article class="card flush rise">
+      <div class="table-wrap" x-show="documents.length"><table class="table">
+        <thead><tr><th>Document</th><th>Sick leave</th><th>Status</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="d in documents" :key="d.id">
+          <tr><td><b x-text="d.filename"></b><div class="muted" style="font-size:12.5px" x-text="fmt.dateTime(d.created_at)"></div></td>
+            <td x-text="d.verified ? hr.dateRange(d.verified.start_date, d.verified.end_date) : '—'"></td>
+            <td><span class="chip" :class="d.status === 'verified' ? 'green' : 'orange'" x-text="d.status === 'verified' ? 'Sent to HR' : 'Check the dates'"></span></td>
+            <td class="right">
+              <a class="btn light sm" x-show="d.has_file" :href="`/api/intake-documents/${d.id}/file`">File</a>
+              <a class="btn light sm" x-show="d.instance_id" :href="`/workflows.html?id=${d.instance_id}`">Progress</a>
+              <button class="btn sm" x-show="d.status === 'to_verify'" @click="openCheck(d)">Check</button></td></tr>
+        </template></tbody>
+      </table></div>
+      <div class="empty" x-show="loaded && !documents.length"><b>No documents</b>Your reports and their progress appear here.</div>
+    </article>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'check'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="verify" novalidate>
+        <h2>Are these dates right?</h2>
+        <p class="sub" x-text="found() ? 'They were read from your report. Compare them before you send them.' : 'Nothing could be read from this file. Please fill in the dates.'"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label for="d-start">First day</label><input class="input" id="d-start" type="date" x-model="form.start_date"></div>
+          <div class="field"><label for="d-end">Last day</label><input class="input" id="d-end" type="date" x-model="form.end_date" :min="form.start_date"></div>
+        </div>
+        <div class="field"><label for="d-issuer">Hospital or doctor <span class="muted">(optional)</span></label><input class="input" id="d-issuer" maxlength="150" x-model="form.issuer"></div>
+        <p class="muted" style="font-size:13px; margin:0" x-show="hr.workingDays(form.start_date, form.end_date)" x-text="AI.plural(hr.workingDays(form.start_date, form.end_date), 'working day')"></p>
+        <p class="muted" style="font-size:13px; margin:6px 0 0" x-show="document?.extracted.rest_days" x-text="document && `The report says ${AI.plural(document.extracted.rest_days, 'day')} of rest.`"></p>
+        <div class="modal-foot">
+          <button type="button" class="btn danger left" :disabled="busy" @click="discard()">Delete the document</button>
+          <button type="button" class="btn light" @click="modal = null">Later</button><button class="btn" :disabled="busy">Send to HR</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function documentsPage() {
+    return {
+      AI, hr, ...aiActions(), documents: [], document: null, form: {}, over: false, loaded: false,
+      async init() { await window.session; this.load(); },
+      async load() {
+        try { this.documents = await api.get('/api/intake-documents'); this.loaded = true; } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async upload(file) {
+        if (!file) return;
+        const data = new FormData();
+        data.append('file', file);
+        const document = await this.run(() => api.post('/api/intake-documents', data));
+        if (!document) return;
+        await this.load();
+        this.openCheck(document);
+      },
+      openCheck(document) {
+        const e = document.extracted;
+        this.document = document;
+        this.form = { start_date: e.start_date || '', end_date: e.end_date || '', issuer: e.issuer || '' };
+        this.open('check');
+      },
+      found() { const e = this.document?.extracted; return !!(e && (e.start_date || e.end_date || e.issuer)); },
+      async verify() {
+        if (!this.form.start_date || !this.form.end_date) { this.error = 'Enter the first and the last day.'; return; }
+        if (!await this.run(() => api.post(`/api/intake-documents/${this.document.id}/verify`, this.form), 'Sent to HR')) return;
+        this.modal = null;
+        this.load();
+      },
+      async discard() {
+        if (!await this.run(() => api.delete(`/api/intake-documents/${this.document.id}`), 'Document deleted')) return;
+        this.modal = null;
+        this.load();
+      },
+    };
+  }
+</script>
+</body>
+</html>

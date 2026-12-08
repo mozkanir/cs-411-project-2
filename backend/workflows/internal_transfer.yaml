@@ -1,0 +1,49 @@
+# Internal transfer: current manager -> target manager -> HR, then the record is changed on the agreed day.
+key: internal_transfer
+name: Internal transfer
+description: Ask to move to another position. Your manager, the new manager and HR agree before anything changes.
+start_roles: [employee, manager, recruiter, payroll, hr]
+
+fields:
+  - {name: position, label: New position, type: position}
+  - {name: new_manager, label: New manager, type: employee}
+  - {name: start_date, label: First day in the new position, type: date}
+  - {name: reason, label: "Why do you want to move?", type: long_text}
+
+steps:
+  - id: current_manager
+    type: approval
+    title: Release the employee
+    approver: requester_manager
+    timeout: 3d
+    escalate_to: role:hr
+
+  - id: target_manager
+    type: approval
+    title: Accept the employee into the team
+    approver: field:new_manager
+    timeout: 3d
+    escalate_to: role:hr
+
+  - id: hr_approval
+    type: approval
+    title: Approve the transfer
+    approver: role:hr
+
+  - id: wait_for_day
+    type: timer
+    title: Wait for the first day in the new position
+    until: start_date
+
+  - id: change_record
+    type: action
+    title: Change position and manager
+    action: employee.transfer
+    with: {position: position, manager: new_manager, date: start_date}
+    as: hr_approval          # performed and audited as the HR specialist who approved
+
+  - id: tell_new_manager
+    type: notify
+    title: Tell the new manager
+    to: field:new_manager
+    message: "{requester} now works in your team as {position}."

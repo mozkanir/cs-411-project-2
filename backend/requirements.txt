@@ -32,6 +32,7 @@ h11==0.16.0
 httpcore==1.0.9
     # via httpx
 httpx==0.29.0
+    # via hrm-backend
 idna==3.21
     # via
     #   anyio
@@ -53,6 +54,8 @@ pydantic-core==2.50.5
 pygments==2.21.0
     # via pytest
 pyjwt==2.15.1
+    # via hrm-backend
+pypdf==7.3.0
     # via hrm-backend
 pytest==9.2.0
 python-multipart==0.0.34

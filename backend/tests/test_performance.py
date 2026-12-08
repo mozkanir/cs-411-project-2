@@ -1,4 +1,4 @@
-"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-08).
+"""Performance with 5,000 employees (NFR-PERF-01, NFR-PERF-02, NFR-PERF-04 … NFR-PERF-09).
 
 The company is built once for this module with the seed generator: 5,000 employees
 with contracts, salary components, leave, a month of attendance (about 100,000
@@ -29,6 +29,8 @@ def company(tmp_path_factory):
     settings = Settings()
     settings.security.bcrypt_rounds = 4
     settings.app.uploads_dir = str(tmp_path_factory.mktemp("uploads"))
+    settings.ai.llm.provider = "fake"  # never call a real language model (NFR-TST-02)
+    settings.ai.workflows.tick_seconds = 0  # no background work; tests call the engine themselves
     engine = create_db_engine("sqlite://", poolclass=StaticPool)
     app = create_app(settings=settings, engine=engine)
     with TestClient(app) as client:
@@ -180,3 +182,29 @@ def test_nfr_perf_08_scenario_simulation_and_comparison_within_three_seconds(com
                                                  params={"ids": [s["id"] for s in scenarios]}))
     assert response.status_code == 200 and len(response.json()["rows"]) == 5
     assert seconds < 3.0, f"comparing four scenarios took {seconds:.2f}s"
+
+
+def test_nfr_perf_09_copilot_answers_within_one_second_without_the_model(company):
+    """Everything but the language model: retrieval, tools, name search and cards (the rules answer at once)."""
+    client, _settings, _result = company
+    login(client, "hr")
+    for n in range(40):  # about 200 passages, more than a real policy library of this size
+        rule = f"Rule {n} about travel, safety and equipment. " * 12
+        content = "\n".join(f"## Section {i}\n{rule}" for i in range(5))
+        response = client.post("/api/policies", json={"title": f"Performance policy {n}", "content": content})
+        assert response.status_code == 201, response.text
+    person = client.get("/api/employees", params={"q": "kaya", "status": "active", "size": 1}).json()["items"][0]
+    checks = {
+        "hr": ["Which rule is about safety equipment?", "What is our headcount?", "What is HR's open workload?",
+               f"Terminate {person['employee_no']} on 2030-01-31"],
+        "manager": ["Who is on leave in my team today?", "Which leave requests of my team are pending?"],
+        "employee": ["How many leave days do I have left?", "Show my payslips", "I want annual leave on 2030-01-15",
+                     "Which trainings do you recommend for me?", "Show open internal jobs"],
+    }
+    for role, questions in checks.items():
+        login(client, role)
+        for question in questions:
+            response, seconds = timed(lambda q=question: client.post("/api/copilot/ask", json={"message": q}))
+            assert response.status_code == 200, question
+            assert response.json()["answer"]["answer"]["kind"] in ("policy", "data", "action"), question
+            assert seconds < 1.0, f"{question} took {seconds:.2f}s"

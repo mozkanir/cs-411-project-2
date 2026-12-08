@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR Copilot · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .copilot { display: grid; grid-template-columns: 250px 1fr; gap: 14px; height: calc(100vh - 190px); min-height: 480px; }
+    .history { padding: 12px; overflow-y: auto; }
+    .history button.talk { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 10px; overflow: hidden; }
+    .history .row { display: flex; align-items: center; border-radius: 10px; }
+    .history .row:hover, .history .row.on { background: var(--bg); }
+    .history .row .x { border: 0; background: none; color: var(--ink-3); padding: 8px; visibility: hidden; }
+    .history .row:hover .x, .history .row:focus-within .x { visibility: visible; }
+    .history b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history small { color: var(--ink-3); font-size: 12px; }
+    .chat { padding: 0; overflow: hidden; }
+    .messages { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: min(680px, 92%); display: flex; flex-direction: column; gap: 10px; }
+    .msg.mine { align-self: flex-end; background: var(--ink); color: #fff; border-radius: 18px 18px 4px 18px; padding: 10px 15px; white-space: pre-line; overflow-wrap: anywhere; }
+    .msg.bot { align-self: flex-start; background: var(--bg); border-radius: 18px 18px 18px 4px; padding: 14px 16px; }
+    .msg .text { white-space: pre-line; overflow-wrap: anywhere; }
+    .cite { border: 0; background: var(--blue-soft); color: var(--blue); font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 5px; margin: 0 1px; }
+    .facts { display: grid; background: var(--surface); border-radius: var(--r-md); padding: 4px 14px; }
+    .facts > div { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+    .facts > div:last-child { border-bottom: 0; }
+    .facts b { text-align: right; font-weight: 650; }
+    .facts small { display: block; color: var(--ink-3); font-weight: 400; }
+    .source { background: var(--surface); border-radius: var(--r-sm); padding: 8px 12px; font-size: 13px; }
+    .source summary { cursor: pointer; font-weight: 600; }
+    .source p { margin: 8px 0; color: var(--ink-2); white-space: pre-line; }
+    .action { background: var(--surface); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line-2); padding: 16px; display: grid; gap: 12px; }
+    .action.high { box-shadow: 0 0 0 1.5px var(--red); }
+    .action h3 { margin: 0; font-size: 15px; }
+    .action .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .action .facts { background: var(--bg); }
+    .action ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); }
+    .action .field { margin: 0; }
+    .action .choice { display: block; width: 100%; text-align: left; border: 0; background: var(--bg); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; }
+    .action .choice:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+    .notice { font-size: 13px; border-radius: 10px; padding: 9px 12px; background: var(--bg); }
+    .notice.bad { background: var(--red-soft); color: var(--red); }
+    .notice.good { background: var(--green-soft); color: #0f7a4f; }
+    .ask { border-top: 1px solid var(--line); padding: 14px 18px; }
+    .ask form { display: flex; gap: 8px; }
+    .ask p { margin: 8px 2px 0; font-size: 12px; color: var(--ink-3); }
+    .start { margin: auto; max-width: 560px; text-align: center; }
+    .start h2 { font-size: 22px; margin-bottom: 6px; }
+    .start .chips { justify-content: center; margin-top: 18px; }
+    .start .chips button { border: 0; background: var(--bg); border-radius: 99px; padding: 8px 14px; font-size: 13px; font-weight: 600; }
+    .start .chips button:hover { background: var(--lime); }
+    @media (max-width: 900px) { .copilot { grid-template-columns: 1fr; height: auto; } .history { max-height: 170px; } .chat { height: 70vh; } }
+  </style>
+</head>
+<body data-page="copilot" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="copilotPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>HR Copilot</h1></div>
+      <div class="actions">
+        <span class="chip" :class="status.offline ? 'orange' : 'green'" x-show="status.suggestions" style="align-self:center"
+              x-text="status.offline ? 'Basic mode: no language model' : `Model: ${status.model}`"></span>
+        <button class="btn light" x-show="conversations.length" @click="open('clear')">Delete history</button>
+        <button class="btn" @click="startNew()">New chat</button>
+      </div>
+    </div>
+
+    <section class="copilot">
+      <nav class="card history" aria-label="Your conversations">
+        <template x-for="c in conversations" :key="c.id">
+          <div class="row" :class="c.id === conversationId && 'on'">
+            <button class="talk" @click="openConversation(c.id)"><b x-text="c.title"></b><small x-text="fmt.ago(c.last_message_at)"></small></button>
+            <button class="x" aria-label="Delete this conversation" title="Delete" @click="remove(c)">✕</button>
+          </div>
+        </template>
+        <div class="empty" style="padding:24px 8px" x-show="!conversations.length"><b>No conversations</b>Only you can see your chats.</div>
+      </nav>
+
+      <div class="card chat">
+        <div class="messages" x-ref="messages" aria-live="polite">
+          <div class="start" x-show="!messages.length && !waiting">
+            <h2>How can I help?</h2>
+            <span class="muted">Ask about company policies or your own HR data, or let me prepare a request. Nothing is sent before you confirm it.</span>
+            <div class="chips"><template x-for="s in status.suggestions || []" :key="s"><button @click="ask(s)" x-text="s"></button></template></div>
+          </div>
+
+          <template x-for="m in messages" :key="m.id">
+            <div class="msg fade-in" :class="m.from_user ? 'mine' : 'bot'">
+              <template x-if="m.from_user"><span x-text="m.text"></span></template>
+              <template x-if="!m.from_user">
+                <div style="display:grid; gap:10px">
+                  <div class="text"><template x-for="(part, i) in parts(m)" :key="i"><span><template x-if="part.text"><span x-text="part.text"></span></template><template x-if="part.source"><button class="cite" x-text="part.source" :aria-label="`Source ${part.source}`" @click="showSource(m, part.source)"></button></template></span></template></div>
+
+                  <div class="facts" x-show="m.answer?.facts.length">
+                    <template x-for="(f, i) in m.answer?.facts || []" :key="i">
+                      <div><span x-text="f.label"></span><b><span x-text="f.value"></span><small x-show="f.detail" x-text="f.detail"></small></b></div>
+                    </template>
+                  </div>
+
+                  <template x-for="s in m.answer?.sources || []" :key="s.number">
+                    <details class="source" :id="`source-${m.id}-${s.number}`">
+                      <summary x-text="`[${s.number}] ${s.title}${s.heading && s.heading !== s.title ? ` – ${s.heading}` : ''}`"></summary>
+                      <p x-text="AI.plain(s.excerpt)"></p>
+                      <a :href="`/policies.html?id=${s.document_id}`">Open the policy</a>
+                    </details>
+                  </template>
+
+                  <!-- Confirmation card: everything on it comes from the database, not from the model -->
+                  <template x-if="m.action">
+                    <div class="action" :class="m.action.risk" x-data="{ reason: '', typed: '' }">
+                      <div class="top"><h3 x-text="m.action.label"></h3>
+                        <span class="chip" :class="AI.riskChip[m.action.risk]" x-text="AI.risk[m.action.risk]"></span></div>
+                      <div class="facts">
+                        <div><span>Requested by</span><b><span x-text="m.action.requester.name"></span><small x-text="m.action.requester.detail"></small></b></div>
+                        <template x-if="m.action.target">
+                          <div><span>Person</span><b><span x-text="m.action.target.name"></span>
+                            <small x-text="[m.action.target.employee_no, m.action.target.detail].filter(Boolean).join(' · ')"></small></b></div>
+                        </template>
+                        <template x-for="(p, i) in m.action.parameters" :key="i">
+                          <div><span x-text="p.label"></span><b><span x-text="p.value"></span><small x-show="p.detail" x-text="p.detail"></small></b></div>
+                        </template>
+                      </div>
+                      <ul x-show="m.action.consequences.length"><template x-for="(c, i) in m.action.consequences" :key="i"><li x-text="c"></li></template></ul>
+                      <div class="notice bad" x-show="m.action.problem" x-text="m.action.problem"></div>
+
+                      <div x-show="state(m.action) === 'choosing'">
+                        <template x-for="c in m.action.choices" :key="c.id">
+                          <button class="choice" :disabled="busy" @click="choose(m, c)"><b x-text="c.label"></b><div class="muted" style="font-size:12.5px" x-text="c.detail"></div></button>
+                        </template>
+                      </div>
+
+                      <template x-if="state(m.action) === 'pending'">
+                        <div style="display:grid; gap:12px">
+                          <div class="field" x-show="m.action.needs_reason"><label :for="`reason-${m.action.id}`">Reason <span class="muted">(kept with the action)</span></label>
+                            <input class="input" :id="`reason-${m.action.id}`" maxlength="500" x-model="reason"></div>
+                          <div class="field" x-show="m.action.needs_name"><label :for="`name-${m.action.id}`" x-text="`Type “${m.action.target?.name}” to confirm`"></label>
+                            <input class="input" :id="`name-${m.action.id}`" autocomplete="off" x-model="typed"></div>
+                        </div>
+                      </template>
+
+                      <div class="top" x-show="['pending', 'choosing', 'blocked'].includes(state(m.action))">
+                        <small class="muted" x-text="`Valid for ${minutesLeft(m.action)} min. To change something, write it in the chat.`"></small>
+                        <span style="display:flex; gap:8px">
+                          <button class="btn light sm" :disabled="busy" @click="cancelAction(m)">Cancel</button>
+                          <button class="btn sm" :class="m.action.risk === 'high' && 'danger'" x-show="state(m.action) === 'pending'"
+                                  :disabled="busy || (m.action.needs_reason && reason.trim().length < 2) || (m.action.needs_name && typed.trim() !== m.action.target?.name)"
+                                  @click="confirm(m, reason, typed)">Confirm</button>
+                        </span>
+                      </div>
+                      <div class="notice good" x-show="state(m.action) === 'executed'"><b x-text="m.action.result"></b>
+                        <template x-if="m.action.link"><a :href="m.action.link.href" x-text="m.action.link.label" style="margin-left:6px"></a></template></div>
+                      <div class="notice" x-show="CLOSED[state(m.action)]" x-text="CLOSED[state(m.action)]"></div>
+                    </div>
+                  </template>
+
+                  <div style="display:flex; gap:10px; align-items:center" x-show="m.answer?.link || m.answer?.offline">
+                    <template x-if="m.answer?.link"><a class="btn light sm" :href="m.answer.link.href" x-text="m.answer.link.label"></a></template>
+                    <small class="muted" x-show="m.answer?.offline">Answered in basic mode</small>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+          <div class="msg bot muted" x-show="waiting">Working on it…</div>
+        </div>
+
+        <div class="ask">
+          <form @submit.prevent="ask(draft)">
+            <input class="input" x-ref="input" x-model="draft" maxlength="1000" placeholder="Ask a question or describe a request" aria-label="Your message">
+            <button class="btn" :disabled="waiting || !draft.trim()">Send</button>
+          </form>
+          <p>Balances, salaries and personal records are looked up inside HRM and never sent to the language model. Do not write health information here.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'clear'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2>Delete your chat history?</h2>
+        <p class="sub">All your conversations are deleted for good. Requests you confirmed stay.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot"><button class="btn light" @click="modal = null">Keep</button><button class="btn danger" :disabled="busy" @click="clearHistory()">Delete everything</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function copilotPage() {
+    return {
+      AI, ...aiActions(),
+      CLOSED: {
+        cancelled: 'Cancelled. Nothing was changed.', replaced: 'A newer proposal took its place.',
+        expired: 'Expired. Ask for it again if you still need it.', failed: 'Not carried out. Nothing was changed.',
+      },
+      status: {}, conversations: [], conversationId: null, messages: [], draft: '', waiting: false, now: Date.now(), view: 0,
+
+      async init() {
+        await window.session;
+        setInterval(() => { this.now = Date.now(); }, 10000);
+        try {
+          [this.status, this.conversations] = await Promise.all([api.get('/api/copilot/status'), api.get('/api/copilot/conversations')]);
+        } catch (err) { Alpine.store('toast').error(err); }
+        this.$refs.input.focus();
+      },
+      scrollDown() { this.$nextTick(() => { const box = this.$refs.messages; box.scrollTop = box.scrollHeight; }); },
+
+      startNew() {
+        this.view++;
+        this.conversationId = null;
+        this.messages = [];
+        this.$refs.input.focus();
+      },
+      async openConversation(id) {
+        const view = ++this.view;
+        try {
+          const detail = await api.get(`/api/copilot/conversations/${id}`);
+          if (view !== this.view) return; // another chat was opened meanwhile
+          this.conversationId = id;
+          this.messages = detail.messages;
+          this.scrollDown();
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async ask(text) {
+        const message = text.trim();
+        if (!message || this.waiting) return;
+        const view = this.view;
+        this.draft = '';
+        this.waiting = true;
+        const shown = { id: `sending-${Date.now()}`, from_user: true, text: message };
+        this.messages.push(shown);
+        this.scrollDown();
+        try {
+          const reply = await api.post('/api/copilot/ask', { message, conversation_id: this.conversationId });
+          this.now = Date.now();
+          if (view === this.view) {
+            this.conversationId = reply.conversation_id;
+            // A user has at most one open action: a new proposal replaces the previous one.
+            if (reply.answer.action) {
+              this.messages.forEach((m) => { if (m.action && this.isOpen(m.action)) m.action.status = 'replaced'; });
+            }
+            this.messages = [...this.messages.filter((m) => m.id !== shown.id), reply.question, reply.answer];
+            this.scrollDown();
+          }
+          this.conversations = await api.get('/api/copilot/conversations');
+        } catch (err) {
+          if (view === this.view) {
+            this.messages = this.messages.filter((m) => m.id !== shown.id);
+            if (!this.draft) this.draft = message; // nothing the user typed is lost
+          }
+          Alpine.store('toast').error(err);
+        } finally {
+          this.waiting = false;
+        }
+      },
+      async remove(c) {
+        if (!await this.run(() => api.delete(`/api/copilot/conversations/${c.id}`), 'Conversation deleted')) return;
+        this.conversations = this.conversations.filter((x) => x.id !== c.id);
+        if (c.id === this.conversationId) this.startNew();
+      },
+      async clearHistory() {
+        if (!await this.run(() => api.delete('/api/copilot/conversations'), 'History deleted')) return;
+        this.modal = null;
+        this.conversations = [];
+        this.startNew();
+      },
+
+      /** The answer split into text and source numbers; only numbers with a source become buttons. */
+      parts(m) {
+        const numbers = new Set((m.answer?.sources || []).map((s) => String(s.number)));
+        return AI.plain(m.text).split(/\[(\d+)\]/).map((piece, i) => {
+          if (i % 2 === 0) return { text: piece };
+          return numbers.has(piece) ? { source: piece } : { text: `[${piece}]` };
+        });
+      },
+      showSource(m, number) {
+        const box = document.getElementById(`source-${m.id}-${number}`);
+        box.open = true;
+        box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      },
+
+      isOpen(action) { return ['pending', 'choosing', 'blocked'].includes(action.status); },
+      state(action) { return this.isOpen(action) && new Date(action.expires_at) <= this.now ? 'expired' : action.status; },
+      minutesLeft(action) { return Math.max(1, Math.ceil((new Date(action.expires_at) - this.now) / 60000)); },
+      async act(m, path, body, success) {
+        const card = await this.run(() => api.post(`/api/copilot/actions/${m.action.id}/${path}`, body), success);
+        this.now = Date.now();
+        if (card) m.action = card;
+        else if (this.conversationId) await this.openConversation(this.conversationId); // refused: show the state on the server
+      },
+      confirm(m, reason, typed) { return this.act(m, 'confirm', { reason: reason || null, typed_name: typed || null }, 'Done'); },
+      cancelAction(m) { return this.act(m, 'cancel', undefined, 'Cancelled'); },
+      choose(m, choice) { return this.act(m, 'choose', { option_id: choice.id }); },
+    };
+  }
+</script>
+</body>
+</html>

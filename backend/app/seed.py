@@ -1,6 +1,7 @@
 """Demo data: a company with departments, employees, contracts, a year of attendance, leave and
-turnover, salary components, HR requests, approved payroll runs, talent data and, for Module 3,
-business figures, workforce plans, attrition model runs and skill targets.
+turnover, salary components, HR requests, approved payroll runs, talent data, for Module 3 business
+figures, workforce plans, attrition model runs and skill targets, and for Module 4 policies, workflows,
+recommendations, surveys and recognition programs.
 
 Run on an empty database (the configured one, or another with --database):
 
@@ -34,7 +35,7 @@ from app.core_hr.organization.models import Department, Position
 from app.core_hr.payroll import service as payroll_service
 from app.core_hr.payroll.models import ComponentKind, SalaryComponent
 from app.core_hr.requests.models import HRRequest, RequestCategory, RequestStatus
-from app import seed_analytics, seed_talent
+from app import seed_ai, seed_analytics, seed_talent
 from app.database import Database, create_db_engine
 from app.platform.events import bus
 from app.platform.notifications import handlers as notification_handlers
@@ -114,6 +115,7 @@ class SeedResult:
     accounts: dict[str, str] = field(default_factory=dict)
     talent: dict = field(default_factory=dict)
     analytics: dict = field(default_factory=dict)
+    ai: dict = field(default_factory=dict)
 
 
 def _months_back(today: date, months: int) -> tuple[int, int]:
@@ -480,6 +482,10 @@ def populate(db: Session, employees: int = 300, attendance: bool = True, payroll
     result.analytics.update(seed_analytics.skills(db, today, seed))  # skill targets and suggestions (3.2.4)
     result.analytics.update(seed_analytics.scenarios(db, today))  # workforce scenarios (3.2.5)
 
+    # ----- Module 4: policies, workflows, recommendations, surveys, recognition (app/seed_ai.py) -----
+    if settings is not None:
+        result.ai = seed_ai.populate(db, settings, today, seed)
+
     result.accounts = {role: email for role, (email, _) in DEMO_ACCOUNTS.items()}
     return result
 
@@ -536,6 +542,11 @@ def main(argv: list[str] | None = None) -> int:
               f"suggestion, {result.analytics['unassessed']} new hires not assessed yet")
     if result.analytics.get("scenarios"):
         print(f"  {result.analytics['scenarios']} workforce scenarios (submitted, draft, accepted, rejected)")
+    if result.ai:
+        print(f"  {result.ai['policies']} policies, {result.ai['workflows']} workflow requests, "
+              f"{result.ai['recommendations']} recommendations")
+        print(f"  {result.ai['surveys']} surveys with {result.ai['survey_answers']} anonymous responses, "
+              f"{result.ai['nominations']} nominations and {result.ai['awards']} awards")
     print(f"Demo accounts (password '{DEMO_PASSWORD}'):")
     for role, email in result.accounts.items():
         print(f"  {role:<10} {email}")

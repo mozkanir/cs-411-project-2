@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Company policies · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .policies { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
+    .policy-list button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+    .policy-list button:hover, .policy-list button.on { background: var(--bg); }
+    .policy-list b { display: block; font-weight: 600; }
+    .policy-list small { color: var(--ink-3); }
+    .policy h2 { font-size: 22px; }
+    .policy .text h3 { margin: 22px 0 6px; font-size: 15px; }
+    .policy .text p { margin: 0 0 8px; white-space: pre-line; color: var(--ink-2); max-width: 72ch; }
+    .policy .text .bullet { display: list-item; margin: 0 0 4px 20px; }
+    @media (max-width: 900px) { .policies { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body data-page="policies" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="policiesPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>Company policies</h1></div>
+      <div class="actions">
+        <a class="btn light" href="/copilot.html">Ask the Copilot</a>
+        <button class="btn light" x-show="isHR" @click="openUpload()">Upload a file</button>
+        <button class="btn" x-show="isHR" @click="openEdit(null)">New policy</button>
+      </div>
+    </div>
+
+    <section class="policies">
+      <article class="card flush policy-list rise">
+        <template x-for="p in policies" :key="p.id">
+          <button :class="selected?.id === p.id && 'on'" @click="show(p.id)"><b x-text="p.title"></b>
+            <small x-text="p.category"></small> <span class="chip orange" x-show="!p.is_active">Not published</span></button>
+        </template>
+        <div class="empty" x-show="loaded && !policies.length"><b>No policies yet</b><span x-text="isHR ? 'Add the first one: the Copilot answers from these texts.' : 'HR has not published any policies.'"></span></div>
+      </article>
+
+      <article class="card policy rise" x-show="selected">
+        <div class="card-head" style="align-items:start">
+          <div><h2 x-text="selected?.title"></h2>
+            <small class="muted" x-text="selected && `${selected.category} · updated ${fmt.date(selected.updated_at)} by ${selected.updated_by_name}`"></small></div>
+          <div class="actions" x-show="isHR"><button class="btn light sm" @click="openEdit(selected)">Edit</button>
+            <button class="btn danger sm" @click="open('delete')">Delete</button></div>
+        </div>
+        <div class="text">
+          <template x-for="(b, i) in blocks(selected?.content)" :key="i">
+            <div><h3 x-show="b.kind === 'heading'" x-text="b.text"></h3><p x-show="b.kind === 'text'" x-text="b.text"></p><p class="bullet" x-show="b.kind === 'bullet'" x-text="b.text"></p></div>
+          </template>
+        </div>
+      </article>
+      <article class="card rise" x-show="loaded && policies.length && !selected"><div class="empty"><b>Choose a policy</b>Its text is the source of the Copilot's answers.</div></article>
+    </section>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'edit'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" style="max-width:760px" @submit.prevent="save" novalidate>
+        <h2 x-text="form.id ? 'Edit policy' : 'New policy'"></h2>
+        <p class="sub">Use headings (## Title) for sections: the Copilot searches and cites them one by one.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2">
+          <div class="field"><label for="p-title">Title</label><input class="input" id="p-title" maxlength="150" x-model="form.title"></div>
+          <div class="field"><label for="p-cat">Category</label><input class="input" id="p-cat" maxlength="60" x-model="form.category"></div>
+        </div>
+        <div class="field"><label for="p-text">Text</label><textarea class="input" id="p-text" rows="14" x-model="form.content"></textarea></div>
+        <label class="check"><input type="checkbox" x-model="form.is_active"> Published: employees can read it and the Copilot uses it</label>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Save</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'upload'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="upload" novalidate>
+        <h2>Upload a policy</h2>
+        <p class="sub">PDF, Markdown or text. The text is taken from the file and can be edited afterwards.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label for="u-file">File</label><input class="input" id="u-file" type="file" accept=".pdf,.md,.txt" x-ref="file"></div>
+        <div class="field"><label for="u-title">Title <span class="muted">(empty: from the file)</span></label><input class="input" id="u-title" maxlength="150" x-model="form.title"></div>
+        <div class="field"><label for="u-cat">Category</label><input class="input" id="u-cat" maxlength="60" x-model="form.category"></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Upload</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'delete'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2>Delete this policy?</h2>
+        <p class="sub" x-text="selected && `“${selected.title}” is removed and the Copilot no longer answers from it.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot"><button class="btn light" @click="modal = null">Keep</button><button class="btn danger" :disabled="busy" @click="remove()">Delete</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function policiesPage() {
+    return {
+      ...aiActions(), isHR: false, policies: [], selected: null, loaded: false, form: {},
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr');
+        await this.load();
+        const wanted = Number(new URLSearchParams(location.search).get('id'));
+        if (wanted) this.show(wanted);
+      },
+      async load() {
+        try { this.policies = await api.get('/api/policies'); this.loaded = true; } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async show(id) {
+        try {
+          this.selected = await api.get(`/api/policies/${id}`);
+          history.replaceState(null, '', `?id=${id}`);
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      /** Headings, bullets and paragraphs of the Markdown text, shown as plain text. */
+      blocks(content) {
+        const blocks = [];
+        let last = null;
+        (content || '').split('\n').forEach((raw) => {
+          const line = AI.plain(raw.trim());
+          const heading = line.match(/^#{1,6}\s+(.*)/);
+          const bullet = line.match(/^[-*]\s+(.*)/);
+          if (!line) last = null;
+          else if (heading) { blocks.push({ kind: 'heading', text: heading[1] }); last = null; }
+          else if (bullet) { last = { kind: 'bullet', text: bullet[1] }; blocks.push(last); }
+          else if (last) last.text += ` ${line}`;
+          else { last = { kind: 'text', text: line }; blocks.push(last); }
+        });
+        return blocks;
+      },
+      openEdit(p) {
+        this.form = p ? { id: p.id, title: p.title, category: p.category, content: p.content, is_active: p.is_active }
+                      : { title: '', category: 'General', content: '', is_active: true };
+        this.open('edit');
+      },
+      async save() {
+        const { id, ...body } = this.form;
+        const saved = await this.run(() => (id ? api.request('PUT', `/api/policies/${id}`, body) : api.post('/api/policies', body)), 'Policy saved');
+        if (saved) await this.saved(saved);
+      },
+      openUpload() {
+        this.form = { title: '', category: 'General' };
+        this.$refs.file.value = '';
+        this.open('upload');
+      },
+      async upload() {
+        const file = this.$refs.file.files[0];
+        if (!file) { this.error = 'Choose a file.'; return; }
+        const data = new FormData();
+        data.append('file', file);
+        data.append('category', this.form.category.trim() || 'General');
+        if (this.form.title.trim()) data.append('title', this.form.title.trim());
+        const saved = await this.run(() => api.post('/api/policies/upload', data), 'Policy added');
+        if (saved) await this.saved(saved);
+      },
+      async saved(policy) { this.modal = null; await this.load(); await this.show(policy.id); },
+      async remove() {
+        if (!await this.run(() => api.delete(`/api/policies/${this.selected.id}`), 'Policy deleted')) return;
+        this.modal = null;
+        this.selected = null;
+        history.replaceState(null, '', location.pathname);
+        this.load();
+      },
+    };
+  }
+</script>
+</body>
+</html>

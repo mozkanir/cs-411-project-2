@@ -163,6 +163,61 @@ Each decision lists the choice, its rationale, and the trade-off we accept.
 - **Rationale:** A restructuring or a compensation change is a decision with an owner, a reason and an audit trail, like a workforce plan (Accountability, Security). Keeping individual pay gaps and risks inside the service lets HR simulate pay equity and retention without exposing anyone (Data Privacy, NFR-PRV-11). The system recommends and warns; people decide, and no record changes until a plan is approved and carried out (KVKK / GDPR, stakeholder 9).
 - **Trade-off:** An accepted scenario changes nothing by itself: HR must turn it into a plan and an executive must approve that plan, one extra step.
 
+### AD-26: One gateway to interchangeable language models (Module 4)
+- **Decision:** All features call a language model only through `ai.llm.gateway`. The gateway uses a small client interface (Strategy): one HTTP client for the standard chat-completions protocol, written with `httpx` and without a provider's SDK, and one client with offline rules. A call goes redact → model of the task (with retries) → fallback model → offline rules → restore → audit, within a time budget. A model that keeps failing is rested for a while. Answers are checked against the offered tools or the expected schema.
+- **Rationale:** Providers and models change quickly; with one entry point, a change of the provider is a change in `config.yaml` (NFR-MOD-08, Modifiability), and no feature can skip redaction or audit (Data Privacy). The offline rules are both the degraded mode and the mode without a key, so the Copilot, document intake, memos and survey analysis always give a result (NFR-REL-05, Reliability).
+- **Trade-off:** Only what all providers have in common is used. The offline rules understand common English requests, not free language. Answers are not streamed. Resting models are remembered per process.
+
+### AD-27: Open-weight models, on Groq by default and on-premise by configuration
+- **Decision:** The default model is `qwen/qwen3.8-27b` on Groq, with `openai/gpt-oss-120b` as the automatic fallback. Both have open weights. With `ai.llm.provider: local`, the same client calls a server of the customer (e.g. Ollama or vLLM) with a model of the same family.
+- **Rationale:** Groq answers fast enough for a chat and needs no GPU of our own (Performance). Open weights avoid a lock-in: a customer who does not want any text to leave the company runs the model themself, without a code change (Data Privacy, Modifiability).
+- **Trade-off:** The default model is a *Preview* model at Groq and may be removed at short notice; this is why the fallback is a *Production* model. With Groq, redacted text leaves the company and the rate limits of the plan apply. Smaller on-premise models are less accurate, so a model should be checked with the evaluation script before it is used.
+
+### AD-28: The model sees as little as possible
+- **Decision:** The Copilot's model gets the question, policy passages, the list of tools, an open proposal and the last questions. It chooses a tool; the result is rendered for the user with templates and never sent back, and the gateway refuses messages with tool results. The gateway replaces identifiers (national ID, IBAN, card, phone, e-mail) by labels in every message and restores them in the answer. Decision support sends factors about "Person A" instead of names, and managers' direct reports get such labels in the chat. A call is audited with user, task, provider, model, outcome, duration and token counts, never with its content.
+- **Rationale:** Data that is not sent cannot leak, be stored by a provider or be changed by the model: balances and salaries are always the figures of the system (Data Privacy, Security, NFR-PRV-12, NFR-PRV-13). One place for redaction protects all features.
+- **Trade-off:** The model cannot summarise or combine personal figures. Other names that a user types in the chat are not recognised and are sent; on-premise operation avoids this.
+
+### AD-29: Policy search with BM25 behind a strategy, answers only with sources
+- **Decision:** Policies are split into passages when they are saved. A `Retriever` finds the best passages for a question; the shipped one is BM25 in plain Python, chosen in `config.yaml`. The model may answer only from these passages and must cite them. Code checks the citations: a text without a valid source is replaced by "I don't know – please contact HR".
+- **Rationale:** An HR assistant must not invent rules; sources let the user check an answer (Usability, Reliability). BM25 needs no embedding model, GPU or vector database, is fast, gives the same result every time and keeps the index inside the system (Performance, Testability, Data Privacy).
+- **Trade-off:** BM25 compares words, so a question with other words than the policy may find nothing. A citation proves that the passage exists, not that the sentence repeats it correctly. An embedding retriever can be added behind the same interface.
+
+### AD-30: Tools by role, identity from the session, and confirmation before every change
+- **Decision:** The model is offered only the tools of the user's roles, and the code checks the role again. Tools that read data have no parameter for a person; they always use the signed-in user. Tools that change something only create a *pending action* on the server with validated arguments. The user sees a card built from database records, not from text of the model, and only the Confirm button runs the stored arguments, once, within 10 minutes, after all checks are repeated. A correction in the chat ("make it 2 days") replaces the card; a user has one open action. Risk tiers decide what Confirm needs: nothing more for own requests (low), a reason for a decision on team leave (medium), a reason and the typed name of the person for ending an employment (high). There is no tool that deletes personal data.
+- **Rationale:** A model can be talked into anything (prompt injection), so it must not be part of the access control (Security, NFR-SEC-06). Existing services carry out the action with the real user, so their rules, audit entries and events apply as on their own pages (AD-3). The card shows exactly what will happen before it happens (Usability).
+- **Trade-off:** Every change costs one more click, and "yes" in the chat does not confirm. Each new action needs code for its card and its checks.
+
+### AD-31: Workflows as YAML definitions run by a persistent state machine
+- **Decision:** A workflow is a YAML file with a form and five kinds of steps (approval, notify, action, condition, timer), validated when it is loaded. It contains no code; action steps name an entry of a whitelist, which calls the service of the owning module with the requester or the approver as the user. `ai.workflows.engine` is a state machine whose complete state is in the database: each step is one transaction, a version column prevents parallel moves, and an instance keeps the definition it started with. A ticker in the application process continues what is due: timers, escalations, and the steps of workflows started by an event. Event handlers run inside the publisher's transaction (AD-4, AD-9), so they only create the instance.
+- **Rationale:** HR processes differ per company and change often (NFR-MOD-09, Modifiability). Keeping the state in the database makes workflows survive a restart and steps run exactly once (NFR-REL-06, Reliability). Because a handler only adds a row, a workflow can neither slow down nor break a hire or a leave approval. Jumps only go forward, so every workflow ends.
+- **Trade-off:** No parallel branches, loops or graphical editor; a new file needs a restart. Deadlines are met to the nearest tick (`tick_seconds`). The existing approval flows of the other modules stay as they are, so there are two ways an approval can be implemented.
+
+### AD-32: Decision support orchestrates existing results and never scores people itself
+- **Decision:** `ai.decisions` collects match scores, readiness, gaps, ratings and trainings through the services of `talent` and `analytics` with the signed-in user, keeps their order, and lets the model only explain the factors. The explanation is checked: a number or person that was not in the input leads to a template text. A person accepts, chooses differently or rejects with a reason; the decision is recorded and changes nothing else. Attrition risk follows AD-21: it is shown live to HR and the direct manager, never in recruitment, and is neither stored in a memo nor sent to a model.
+- **Rationale:** A second score would contradict the pages HR already uses and could not be explained (Reliability, Testability). Transparent factors, a human decision with a reason and an oversight report support the rules for automated decisions (KVKK / GDPR, stakeholder 9) and show whether people only follow the system.
+- **Trade-off:** A memo is only as good as the underlying data, and the recommended action still has to be carried out on its own page. Memos are calculated live, which takes a few seconds for team allocation in a very large company.
+
+### AD-33: Survey anonymity by data model, with a threshold and protection against subtraction
+- **Decision:** A response has no user and no time, only a group of departments. Who took part is a separate record without a link to the response; it prevents a second answer and is deleted when the survey ends. Departments with fewer than *k* people are joined with their parent department when a survey is published. Results appear only after the end and only for groups with at least *k* responses (default 5); if a hidden group could be calculated from the total and the visible groups, one more group is hidden. Free texts are classified without their group and then deleted.
+- **Rationale:** People answer honestly only if nobody can find out who said what. A missing link in the tables also holds for administrators and for a stolen database, while a permission check does not (Data Privacy, NFR-PRV-14).
+- **Trade-off:** Answers cannot be changed or withdrawn, nobody can be reminded personally, and small departments often see no result of their own. If everyone in a visible group gives the same answer, the average reveals it.
+
+### AD-34: A deterministic stand-in for the language model in tests
+- **Decision:** Automated tests use the offline rules or a scripted client behind the interface of AD-26, which also plays a manipulated model and records everything that would have been sent. No test and no demo data calls a real provider. The quality of real models is measured separately with `scripts/eval_copilot.py`, which asks fixed questions in a fictional company.
+- **Rationale:** Tests stay fast, free and repeatable, and run without a key (NFR-TST-02, Testability). Attacks and failures that a real model shows rarely can be tested every time (Security, Reliability).
+- **Trade-off:** The tests prove that the code around the model is safe, not that a model answers well; the evaluation has to be repeated when the model or a prompt changes.
+
+### AD-35: Document intake reads only what the process needs, and people check it twice
+- **Decision:** An uploaded medical report is reduced inside the system before a model sees it: only lines with dates or numbers of days, in which every word outside a fixed list is masked, and the line with the institution, unless it names a medical speciality. Patient data and the diagnosis are never sent, extracted or copied to the leave request. The employee checks the fields, then a workflow starts and HR compares them with the document. Only the owner and HR can open the file, which is deleted after a retention period.
+- **Rationale:** A medical report is health data, the most sensitive data in the system, but the process needs two dates (data minimization; Data Privacy, NFR-PRV-12). Two checks by people make errors of the model harmless (Reliability).
+- **Trade-off:** There is no text recognition for photos and scans; the employee types the dates. An unusual institution name could contain a speciality that is not recognised, so the local provider is recommended for this task.
+
+### AD-36: Secrets only from the environment or `backend/.env`
+- **Decision:** The provider key `GROQ_API_KEY` and the `HRM_…` secrets are read from environment variables or from `backend/.env`, with a small built-in parser; environment variables win. The file is ignored by git; `.env.example` is the template. A provider key in `config.yaml` stops the start with an error, and tests never read the developer's file.
+- **Rationale:** `config.yaml` is in version control and is shared (AD-7); a secret there would be published sooner or later (Security, NFR-SEC-08). A file makes the local setup easy, while a server can use its own secret management.
+- **Trade-off:** The file itself is not encrypted, so it must be protected by the file permissions of the server.
+
 ---
 
 ## 3. Module Views
@@ -186,6 +241,7 @@ graph TD
     CORE --> C1[employees] & C2[organization] & C3[attendance] & C4[payroll] & C5[ess]
     TAL --> T0[competencies] & T1[recruitment] & T2[onboarding] & T3[performance] & T4[learning] & T5[career]
     ANL --> A1[dashboard] & A2[business] & A3[planning] & A4[attrition] & A5[skills] & A6[scenarios]
+    AI --> I1[llm] & I2[copilot] & I3[workflows] & I4[decisions] & I5[engagement]
 ```
 
 | Module | Responsibility |
@@ -239,6 +295,8 @@ graph LR
         AI --> PLT
     end
 ```
+
+Inside `ai`, `copilot`, `workflows`, `decisions` and `engagement` use `llm` and not each other; no other module uses `ai`.
 
 This dependency order also defines the implementation order: `platform` → `core_hr` → `talent` → `analytics` → `ai`.
 
@@ -303,6 +361,7 @@ graph LR
     ATT -. "rating_history (new), latest_ratings" .-> PERF[talent.performance]
     ATT -. succession_coverage .-> CAR[talent.career]
     ATT -. "publishes attrition_model.trained, retention_action.planned" .-> EVT[platform.events]
+```
 
 Skills intelligence (3.2.4) adds bulk functions to `talent.competencies` (`all_required_levels`, `assessed_on`) and `talent.learning` (`program_facts`), and one to `analytics.attrition` (`current_levels`, the risk level of each person in the active run). The attrition model does not depend on skills, so there is no cycle.
 
@@ -333,7 +392,6 @@ graph LR
     SC -. "list_departments, list_positions" .-> ORG[core_hr.organization]
     SC -. "names" .-> COMP[talent.competencies]
     SC -. "publishes scenario.submitted, scenario.decided" .-> EVT[platform.events]
-```
 ```
 
 ### 3.3 Layered Style
@@ -930,6 +988,7 @@ The front end and external systems are equal clients of the same REST API, which
 graph LR
     CORE[core_hr] -- publish --> BUS((Event Bus))
     TAL[talent] -- publish --> BUS
+    AI[ai] -- publish --> BUS
     BUS -- notify --> NOT[platform.notifications]
     BUS -- notify --> WF[ai.workflows]
     BUS -- notify --> TALS[talent.onboarding]
@@ -938,7 +997,7 @@ graph LR
 
 | Event | Publisher | Subscribers |
 |---|---|---|
-| `employee.hired` | core_hr | notifications (the manager), talent.onboarding (onboarding checklist), workflows *(Module 4)* |
+| `employee.hired` | core_hr | notifications (the manager), talent.onboarding (onboarding checklist) |
 | `employee.manager_changed` | core_hr | notifications (the new manager) |
 | `employee.terminated` | core_hr | users (blocks sign-in), notifications (the manager), talent.onboarding (offboarding checklist) |
 | `leave.requested` | core_hr | notifications (the manager) |
@@ -966,6 +1025,15 @@ graph LR
 | `role.suggested` | analytics | notifications (the employee; their manager when HR suggested it) |
 | `scenario.submitted` | analytics | notifications (the executives, except the one who submitted) |
 | `scenario.decided` | analytics | notifications (HR and the author of the scenario) |
+| `document.verified` | ai | ai.workflows (sick leave from a medical report) |
+| `workflow.step_assigned` | ai | notifications (the people who can decide) |
+| `workflow.message` | ai | notifications (the people named in the workflow) |
+| `workflow.finished` | ai | notifications (the requester) |
+| `workflow.failed` | ai | notifications (the requester and HR) |
+| `survey.published` | ai | notifications (everyone invited) |
+| `award.given` | ai | notifications (the winner and their manager) |
+
+A workflow definition can also name `employee.hired`, `employee.terminated`, `employee.manager_changed` or `leave.approved` as its start; the shipped workflows do not (AD-31).
 
 ### 4.3 Shared-Data Style
 
@@ -1103,6 +1171,7 @@ sequenceDiagram
     M->>API: GET /api/analytics/attrition/people/{id} (factors, suggestions, audited)
     M->>API: POST /api/analytics/attrition/actions
     SVC->>BUS: publish retention_action.planned → HR notified
+```
 
 ### 4.9 Skills Overview and Role Suggestion (Module 3)
 
@@ -1133,7 +1202,6 @@ sequenceDiagram
     SVC->>BUS: publish role.suggested
     BUS->>DB: notify the employee (and the manager)
     E->>E: decides whether to apply to the internal job
-```
 ```
 
 ### 4.10 Scenario Simulation and Decision (Module 3)
@@ -1194,7 +1262,7 @@ graph LR
     U --> V
 ```
 
-For simple installation, the FastAPI application also serves the front end's static files. Because the front end only talks to the API, it can instead be served by any static web server or CDN. In a production setting, the API can run as several instances behind a load balancer with PostgreSQL as the database, which improves Performance and Reliability without code changes.
+For simple installation, the FastAPI application also serves the front end's static files. Because the front end only talks to the API, it can instead be served by any static web server or CDN. In a production setting, the API can run as several instances behind a load balancer with PostgreSQL as the database, which improves Performance and Reliability without code changes. With several instances, the background ticker of the workflows (AD-31) should run in only one of them (`tick_seconds: 0` in the others). The only outgoing connection is the one to the language model provider (HTTPS to Groq, or a server in the customer's network, AD-27).
 
 ### 5.2 Install Style
 
@@ -1203,8 +1271,11 @@ hrm/
 ├── backend/
 │   ├── app/              # back-end source code, one package per module
 │   ├── tests/            # automated tests, named after requirement IDs
+│   ├── workflows/        # workflow definitions (YAML)
+│   ├── scripts/          # evaluation of the HR Copilot
 │   ├── config.yaml       # business rules and settings
-│   ├── seed*.py          # generate demo data (Core HR, talent, analytics)
+│   ├── .env.example      # template for .env (provider key, not in git)
+│   ├── seed*.py          # generate demo data (Core HR, talent, analytics, AI)
 │   ├── pyproject.toml    # Python dependencies, managed with uv
 │   ├── uv.lock           # exact, locked dependency versions
 │   └── requirements.txt  # the same locked versions, for installing with pip
@@ -1260,3 +1331,12 @@ Dependencies are managed with **uv**. The lock file guarantees that every develo
 | Skill targets and role suggestions stored; names for HR and direct managers only; suggestions decided by people (AD-23) | Data Privacy, Security, Usability |
 | Scenario simulation on the forecast's measurement and models, as pure functions (AD-24) | Reliability, Testability, Modifiability, Usability |
 | Scenarios as stored proposals decided by an executive; aggregates only (AD-25) | Security, Data Privacy, Usability |
+| Language model gateway with interchangeable providers, fallback and offline rules (AD-26, AD-27) | Reliability, Modifiability, Data Privacy |
+| Data minimisation, redaction and pseudonyms before a language model (AD-28, AD-35) | Data Privacy, Security |
+| Policy search with BM25 and answers with sources (AD-29) | Usability, Performance, Testability |
+| Tools by role and confirmation before every change (AD-30) | Security, Usability |
+| YAML workflows on a persistent state machine (AD-31) | Modifiability, Reliability |
+| Decision support on existing scores with human decisions (AD-32) | Data Privacy, Usability, Testability |
+| Survey anonymity by data model (AD-33) | Data Privacy |
+| Deterministic stand-in for the language model in tests (AD-34) | Testability |
+| Secrets only from the environment or `.env` (AD-36) | Security |

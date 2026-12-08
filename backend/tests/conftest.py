@@ -8,6 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 
+from app import config
+
+config.ENV_FILE = None  # never read the developer's .env; before app.main, which loads the settings on import
+
 from app.config import Settings
 from app.database import create_db_engine
 from app.main import create_app
@@ -24,6 +28,8 @@ def settings(tmp_path) -> Settings:
     settings = Settings()
     settings.security.bcrypt_rounds = 4  # fast hashing in tests
     settings.app.uploads_dir = str(tmp_path / "uploads")  # never write into the project folder
+    settings.ai.llm.provider = "fake"  # never call a real language model (NFR-TST-02)
+    settings.ai.workflows.tick_seconds = 0  # no background work; tests call the engine themselves
     return settings
 
 

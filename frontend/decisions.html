@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decision support · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .questions button { text-align: left; border: 0; gap: 4px; }
+    .questions button:hover { box-shadow: 0 0 0 1.5px var(--ink); }
+    .questions b { font-size: 15px; }
+    .factors { display: grid; gap: 6px; font-size: 13.5px; margin: 0; padding: 0; list-style: none; }
+    .factors li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; }
+    .factors li b { text-align: right; font-weight: 600; }
+    .factors .for { color: #0f7a4f; } .factors .against { color: #c4343a; } .factors .info { color: var(--ink-3); }
+    .option { gap: 12px; }
+    .option.first { box-shadow: 0 0 0 1.5px var(--ink); }
+    .option.chosen { box-shadow: 0 0 0 2px var(--green); }
+    .option h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .option .rank { width: 30px; height: 30px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; font-weight: 800; flex: none; }
+    .option.first .rank { background: var(--lime); }
+    .memo { display: grid; gap: 14px; }
+    .memo p { margin: 0; white-space: pre-line; }
+    .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+    tr.open-row { cursor: pointer; }
+  </style>
+</head>
+<body data-page="decisions" data-roles="hr,manager,recruiter,executive">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="decisionsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1 x-text="memo ? memo.title : 'Decision support'"></h1></div>
+      <div class="actions">
+        <button class="btn light" x-show="memo" @click="closeMemo()">All recommendations</button>
+        <div class="seg-tabs" x-show="!memo && decides && oversees">
+          <button :class="tab === 'memos' && 'on'" @click="show('memos')">Recommendations</button>
+          <button :class="tab === 'oversight' && 'on'" @click="show('oversight')">Oversight</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Questions and memos -->
+    <div x-show="!memo && tab === 'memos'">
+      <section class="questions">
+        <template x-for="c in contexts" :key="c.context">
+          <button class="card rise" @click="openAsk(c)"><b x-text="c.label"></b><span class="muted" style="font-size:13px" x-text="c.question"></span></button>
+        </template>
+      </section>
+      <article class="card flush rise">
+        <div class="toolbar">
+          <select class="input" aria-label="Topic" x-model="context" @change="page = 1; load()"><option value="">Every topic</option>
+            <template x-for="c in contexts" :key="c.context"><option :value="c.context" x-text="c.label"></option></template></select>
+          <select class="input" aria-label="Status" x-model="status" @change="page = 1; load()"><option value="">Every status</option>
+            <template x-for="(label, key) in AI.decision" :key="key"><option :value="key" x-text="label"></option></template></select>
+          <span class="muted" style="font-size:13px" x-text="AI.plural(total, 'recommendation')"></span>
+        </div>
+        <div class="table-wrap" x-show="items.length"><table class="table">
+          <thead><tr><th>Recommendation</th><th>Asked by</th><th>Status</th><th class="right"></th></tr></thead>
+          <tbody><template x-for="r in items" :key="r.id">
+            <tr class="open-row" @click="openMemo(r.id)"><td><b x-text="r.title"></b><div class="muted" style="font-size:12.5px" x-text="r.context_label"></div></td>
+              <td><span x-text="r.created_by_name"></span><div class="muted" style="font-size:12.5px" x-text="fmt.ago(r.created_at)"></div></td>
+              <td><span class="chip" :class="AI.decisionChip[r.status]" x-text="AI.decision[r.status]"></span>
+                <div class="muted" style="font-size:12px" x-show="r.decided_by_name" x-text="`by ${r.decided_by_name}`"></div></td>
+              <td class="right"><button class="btn light sm" @click.stop="openMemo(r.id)">Open</button></td></tr>
+          </template></tbody>
+        </table></div>
+        <div class="empty" x-show="loaded && !items.length"><b>No recommendations</b>Choose a question above to prepare one.</div>
+        <div class="pager" x-show="total > size"><span class="num" x-text="`${(page - 1) * size + 1}–${Math.min(page * size, total)} of ${total}`"></span>
+          <div class="actions"><button class="btn light sm" :disabled="page === 1" @click="page--; load()">Previous</button>
+            <button class="btn light sm" :disabled="page * size >= total" @click="page++; load()">Next</button></div></div>
+      </article>
+    </div>
+
+    <!-- One memo -->
+    <template x-if="memo"><section class="memo">
+      <article class="card rise">
+        <div class="card-head"><h3 x-text="memo.context_label"></h3><span class="chip" :class="AI.decisionChip[memo.status]" x-text="AI.decision[memo.status]"></span></div>
+        <p style="max-width:80ch" x-text="memo.summary"></p>
+        <ul class="factors" style="margin-top:16px; max-width:640px"><template x-for="(f, i) in memo.facts" :key="i">
+          <li><span :class="f.effect" x-text="SIGN[f.effect]" aria-hidden="true"></span><span x-text="f.label"></span><b x-text="f.value"></b></li></template></ul>
+        <p x-show="memo.risk" style="margin-top:12px"><span class="chip" :class="AI.riskChip[memo.risk]" x-text="`Attrition: ${AI.risk[memo.risk]?.toLowerCase()}`"></span></p>
+        <p class="muted" style="font-size:12.5px; margin-top:14px" x-text="`Order: ${memo.ranking}`"></p>
+        <p class="muted" style="font-size:12.5px" x-text="`Asked by ${memo.created_by_name}, ${fmt.dateTime(memo.created_at)}. ${memo.offline ? 'The text was written from a template.' : 'The text was written by a language model, without names or salaries.'} The figures come from HRM.`"></p>
+      </article>
+
+      <section class="options">
+        <template x-for="o in memo.options" :key="o.rank">
+          <article class="card option rise" :class="{ first: o.rank === 1 && !memo.chosen_rank, chosen: o.rank === memo.chosen_rank }">
+            <div style="display:flex; gap:12px"><span class="rank" x-text="o.rank"></span><div><h3 x-text="o.title"></h3><small class="muted" x-text="o.detail || ''"></small></div></div>
+            <div class="chips"><span class="chip dark" x-show="o.rank === 1">Recommended</span><span class="chip green" x-show="o.rank === memo.chosen_rank">Chosen</span>
+              <span class="chip" x-show="o.risk" :class="AI.riskChip[o.risk]" x-text="o.risk && `Attrition: ${AI.risk[o.risk].toLowerCase()}`"></span></div>
+            <p style="font-size:13.5px" x-text="o.explanation"></p>
+            <ul class="factors"><template x-for="(f, i) in o.factors" :key="i">
+              <li><span :class="f.effect" x-text="SIGN[f.effect]" aria-hidden="true"></span><span x-text="f.label"></span><b x-text="f.value"></b></li></template></ul>
+          </article>
+        </template>
+      </section>
+      <article class="card" x-show="!memo.options.length"><div class="empty"><b>No suitable option</b>The data in HRM does not support a recommendation.</div></article>
+
+      <article class="card rise" x-show="memo.status === 'pending'">
+        <div class="card-head"><h3>Your decision</h3></div>
+        <p class="muted" style="font-size:13.5px; margin-bottom:14px">This is advice: you decide. Nothing is carried out automatically; afterwards you get a link to the page where you act.</p>
+        <div class="actions"><button class="btn" x-show="memo.options.length" :disabled="busy" @click="decide('accepted')">Accept option 1</button>
+          <button class="btn light" @click="openDecision('overridden')">Decide differently</button>
+          <button class="btn danger" @click="openDecision('rejected')">Reject</button></div>
+      </article>
+      <article class="card rise" x-show="memo.status !== 'pending'">
+        <div class="card-head"><h3 x-text="`${AI.decision[memo.status]} by ${memo.decided_by_name}, ${fmt.dateTime(memo.decided_at)}`"></h3></div>
+        <p x-show="memo.reason" x-text="memo.reason"></p>
+        <p x-show="memo.next_step" style="margin-top:12px"><a class="btn" :href="memo.next_step?.href" x-text="memo.next_step?.label"></a></p>
+      </article>
+    </section></template>
+
+    <!-- Oversight -->
+    <div x-show="!memo && tab === 'oversight'">
+      <article class="card flush rise">
+        <div class="toolbar"><select class="input" aria-label="Period" x-model.number="months" @change="loadOversight()">
+            <option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="24">Last 24 months</option></select>
+          <span class="muted" style="font-size:13px" x-show="report" x-text="report && `${report.written_by_model} of ${AI.plural(report.total.total, 'memo')} explained by a language model`"></span></div>
+        <div class="table-wrap" x-show="report?.total.total"><table class="table">
+          <thead><tr><th>Topic</th><th class="right">Memos</th><th class="right">To decide</th><th class="right">Accepted</th><th class="right">Differently</th><th class="right">Rejected</th><th class="right">Followed</th><th class="right">Days to decide</th></tr></thead>
+          <tbody><template x-for="r in report ? [...report.rows, report.total] : []" :key="r.context || 'total'">
+            <tr :style="!r.context && 'font-weight:700'"><td x-text="r.label"></td><td class="right num" x-text="r.total"></td><td class="right num" x-text="r.pending"></td>
+              <td class="right num" x-text="r.accepted"></td><td class="right num" x-text="r.overridden"></td><td class="right num" x-text="r.rejected"></td>
+              <td class="right num" x-text="AI.percent(r.acceptance_rate)"></td><td class="right num" x-text="r.average_days === null ? '—' : r.average_days.toFixed(1)"></td></tr>
+          </template></tbody></table></div>
+        <div class="empty" x-show="report && !report.total.total"><b>No recommendations in this period</b>How often people follow or change the advice appears here.</div>
+      </article>
+      <p class="muted" style="font-size:13px; max-width:78ch">If nearly everything is accepted, people may no longer check the advice. If much is decided differently, the data or the order of the options needs attention.</p>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'ask'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="ask" novalidate>
+        <h2 x-text="asked?.label"></h2><p class="sub" x-text="asked?.question"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-if="asked?.search_people"><div class="field picker"><label for="person">Employee</label>
+          <div class="picked" x-show="picked"><b x-text="picked?.full_name"></b><button type="button" class="link-btn" @click="pick(null)">Change</button></div>
+          <input class="input" id="person" x-show="!picked" x-model="pickerQuery" @input.debounce.250ms="searchPeople()" placeholder="Search by name" autocomplete="off">
+          <div class="picker-menu" x-show="pickerOpen && pickerResults.length"><template x-for="p in pickerResults" :key="p.id">
+            <button type="button" @click="pick(p)"><span><b x-text="p.full_name"></b><small x-text="p.position_title || ''"></small></span></button></template></div></div></template>
+        <template x-if="asked && !asked.search_people && asked.subjects.length"><div class="field"><label for="subject">About</label>
+          <select class="input" id="subject" x-model="subject"><option value="" x-text="asked.needs_subject ? 'Choose…' : 'My own team'"></option>
+            <template x-for="s in asked.subjects" :key="s.id"><option :value="s.id" x-text="s.label"></option></template></select></div></template>
+        <p class="muted" x-show="asked && asked.needs_subject && !asked.search_people && !asked.subjects.length">There is nothing to choose from at the moment.</p>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button>
+          <button class="btn" :disabled="busy || (asked?.needs_subject && !(asked.search_people ? picked : subject))" x-text="busy ? 'Preparing…' : 'Prepare recommendation'"></button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'decide'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="decide(form.decision)" novalidate>
+        <h2 x-text="form.decision === 'rejected' ? 'Reject the recommendation' : 'Decide differently'"></h2>
+        <p class="sub">The reason is kept with the memo and helps to check the quality of the advice.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field" x-show="form.decision === 'overridden'"><label for="other">What do you choose?</label>
+          <select class="input" id="other" x-model="form.option"><option value="">Something that is not in the memo</option>
+            <template x-for="o in (memo?.options || []).filter((o) => o.rank > 1)" :key="o.rank"><option :value="o.rank" x-text="`${o.rank}. ${o.title}`"></option></template></select></div>
+        <div class="field"><label for="why">Reason</label><textarea class="input" id="why" rows="3" maxlength="2000" x-model="form.reason"></textarea></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy || !form.reason?.trim()">Save decision</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function decisionsPage() {
+    return {
+      AI, SIGN: { for: '+', against: '−', info: '·' }, ...aiActions(), ...personPicker(),
+      decides: false, oversees: false, tab: 'memos', contexts: [], items: [], total: 0, page: 1, size: 20, context: '', status: '', loaded: false,
+      memo: null, asked: null, subject: '', form: {}, report: null, months: 12,
+
+      async init() {
+        const user = await window.session;
+        this.decides = user.roles.some((r) => ['hr', 'manager', 'recruiter'].includes(r));
+        this.oversees = user.roles.some((r) => ['hr', 'executive'].includes(r));
+        const params = new URLSearchParams(location.search);
+        if (this.decides) {
+          try { this.contexts = await api.get('/api/recommendations/contexts'); } catch (err) { Alpine.store('toast').error(err); }
+          const id = Number(params.get('id'));
+          if (id) await this.openMemo(id);
+        }
+        this.show(!this.decides || (this.oversees && location.hash === '#oversight') ? 'oversight' : 'memos');
+      },
+      show(tab) {
+        this.tab = tab;
+        if (!this.memo) history.replaceState(null, '', `${location.pathname}#${tab}`);
+        return tab === 'memos' ? this.load() : this.loadOversight();
+      },
+      async load() {
+        try {
+          const result = await api.get('/api/recommendations', { context: this.context, status: this.status, page: this.page, size: this.size });
+          this.items = result.items;
+          this.total = result.total;
+          this.loaded = true;
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async loadOversight() {
+        try { this.report = await api.get('/api/recommendations/oversight', { months: this.months }); } catch (err) { Alpine.store('toast').error(err); }
+      },
+
+      openAsk(context) {
+        this.asked = context;
+        this.subject = '';
+        this.pick(null);
+        this.open('ask');
+      },
+      async ask() {
+        const subject = this.asked.search_people ? this.picked?.id : Number(this.subject) || null;
+        const memo = await this.run(() => api.post('/api/recommendations', { context: this.asked.context, subject_id: subject ?? null }));
+        if (!memo) return;
+        this.modal = null;
+        this.showMemo(memo);
+        this.load();
+      },
+      showMemo(memo) {
+        this.memo = memo;
+        history.replaceState(null, '', `?id=${memo.id}`);
+        window.scrollTo(0, 0);
+      },
+      async openMemo(id) {
+        const memo = await this.run(() => api.get(`/api/recommendations/${id}`));
+        if (memo) this.showMemo(memo);
+      },
+      closeMemo() { this.memo = null; this.show('memos'); },
+
+      openDecision(decision) { this.form = { decision, option: '', reason: '' }; this.open('decide'); },
+      async decide(decision) {
+        const body = decision === 'accepted' ? { decision }
+          : { decision, option: decision === 'overridden' ? Number(this.form.option) || null : null, reason: this.form.reason };
+        const memo = await this.run(() => api.post(`/api/recommendations/${this.memo.id}/decision`, body), 'Decision saved');
+        if (!memo) return;
+        this.modal = null;
+        this.memo = memo;
+      },
+    };
+  }
+</script>
+</body>
+</html>

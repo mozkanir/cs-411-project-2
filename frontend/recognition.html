@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recognition · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .tiles .card { gap: 10px; }
+    .tiles h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .tiles .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .winner .who { display: flex; gap: 12px; align-items: center; }
+    .winner .avatar { width: 46px; height: 46px; font-size: 15px; }
+    .winner b { font-size: 16px; letter-spacing: -0.01em; }
+    .winner small { display: block; color: var(--ink-3); }
+    .winner blockquote { margin: 0; color: var(--ink-2); }
+    .nominee { display: block; padding: 12px 14px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 8px; cursor: pointer; }
+    .nominee:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--bg); }
+    .nominee p { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+    .cat-row { display: grid; grid-template-columns: 1fr 40px; gap: 8px; margin-bottom: 8px; }
+  </style>
+</head>
+<body data-page="recognition" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="recognitionPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>Recognition</h1></div>
+      <div class="actions">
+        <div class="seg-tabs">
+          <button :class="tab === 'wall' && 'on'" @click="show('wall')">Award wall</button>
+          <button :class="tab === 'programs' && 'on'" @click="show('programs')">Programs</button>
+          <button :class="tab === 'mine' && 'on'" x-show="nominates" @click="show('mine')">My nominations</button>
+        </div>
+        <button class="btn" x-show="isHR && tab === 'programs'" @click="openNew()">New program</button>
+      </div>
+    </div>
+
+    <section class="tiles" x-show="tab === 'wall'">
+      <template x-for="(w, i) in wall" :key="i">
+        <article class="card winner rise"><div class="who"><span class="avatar" :style="{ background: fmt.tint(w.full_name) }" x-text="fmt.initials(w.full_name)"></span>
+            <div><b x-text="w.full_name"></b><small x-text="`${w.position_title} · ${w.department_name}`"></small></div></div>
+          <div class="chips"><span class="chip dark" x-text="w.category"></span></div>
+          <blockquote x-show="w.citation" x-text="`“${w.citation}”`"></blockquote>
+          <small class="muted foot" x-text="`${w.campaign_title} · ${fmt.date(w.announced_at)}`"></small></article>
+      </template>
+    </section>
+    <article class="card" x-show="tab === 'wall' && loaded && !wall.length"><div class="empty"><b>No awards yet</b>The winners of the recognition programs appear here.</div></article>
+
+    <section class="tiles" x-show="tab === 'programs'">
+      <template x-for="c in campaigns" :key="c.id">
+        <article class="card rise"><div style="display:flex; justify-content:space-between; gap:10px; align-items:start"><h3 x-text="c.title"></h3><span class="chip" :class="AI.campaignChip[c.status]" x-text="AI.campaign[c.status]"></span></div>
+          <div class="muted" style="font-size:13px" x-text="c.description"></div>
+          <div class="chips"><template x-for="k in c.categories" :key="k"><span class="chip" :class="c.my_categories.includes(k) && 'green'" x-text="c.my_categories.includes(k) ? `${k}: nominated` : k"></span></template></div>
+          <div class="foot"><small class="muted" x-text="`${fmt.date(c.starts_on)} – ${fmt.date(c.ends_on)}`"></small>
+            <span style="display:flex; gap:6px">
+              <button class="btn danger sm" x-show="isHR && c.status !== 'announced'" @click="campaign = c; open('delete')">Delete</button>
+              <button class="btn light sm" x-show="isHR && c.status !== 'planned'" @click="openNominees(c)" x-text="c.status === 'selection' ? 'Choose winners' : 'Nominations'"></button>
+              <button class="btn sm" x-show="nominates && c.status === 'open' && c.my_categories.length < c.categories.length" @click="openNominate(c)">Nominate</button></span></div></article>
+      </template>
+    </section>
+    <article class="card" x-show="tab === 'programs' && loaded && !campaigns.length"><div class="empty"><b>No programs</b><span x-text="isHR ? 'Create one to collect nominations.' : 'HR has not started a recognition program yet.'"></span></div></article>
+
+    <article class="card flush rise" x-show="tab === 'mine'">
+      <div class="table-wrap" x-show="nominations.length"><table class="table"><thead><tr><th>Colleague</th><th>Category</th><th>Reason</th><th>Date</th></tr></thead>
+        <tbody><template x-for="n in nominations" :key="n.id"><tr><td><b x-text="n.employee_name"></b></td><td x-text="n.category"></td><td style="max-width:420px" x-text="n.reason"></td><td class="muted" x-text="fmt.date(n.created_at)"></td></tr></template></tbody></table></div>
+      <div class="empty" x-show="loaded && !nominations.length"><b>No nominations</b>Nominate a colleague in an open program.</div>
+    </article>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'nominate'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="nominate" novalidate>
+        <h2>Nominate a colleague</h2><p class="sub">HR reads your name and reason. Your colleague only learns about an award.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label for="n-cat">Category</label><select class="input" id="n-cat" x-model="form.category">
+          <template x-for="k in (campaign?.categories || []).filter((k) => !campaign.my_categories.includes(k))" :key="k"><option :value="k" x-text="k"></option></template></select></div>
+        <template x-if="modal === 'nominate'"><div class="field picker" x-data="colleaguePicker((p) => { form.employee_id = p ? p.employee_id : null; })"><label for="n-who">Colleague</label>
+          <div class="picked" x-show="chosen"><b x-text="chosen?.full_name"></b><button type="button" class="link-btn" @click="choose(null)">Change</button></div>
+          <input class="input" id="n-who" x-show="!chosen" x-model="query" @input.debounce.250ms="find()" placeholder="Search by name" autocomplete="off">
+          <div class="picker-menu" x-show="people.length"><template x-for="p in people" :key="p.employee_id"><button type="button" @click="choose(p)"><span><b x-text="p.full_name"></b><small x-text="`${p.position_title} · ${p.department_name}`"></small></span></button></template></div></div></template>
+        <div class="field"><label for="n-why">What did they do?</label><textarea class="input" id="n-why" rows="4" maxlength="1000" x-model="form.reason"></textarea><span class="hint">At least 10 characters</span></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy || !form.employee_id || (form.reason || '').trim().length < 10">Nominate</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'new'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" @submit.prevent="create" novalidate>
+        <h2>New recognition program</h2><p class="sub">Employees nominate colleagues in the period; then you choose the winners.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="field"><label for="c-title">Title</label><input class="input" id="c-title" maxlength="150" x-model="form.title"></div>
+        <div class="field"><label for="c-desc">Description <span class="muted">(optional)</span></label><textarea class="input" id="c-desc" rows="2" maxlength="2000" x-model="form.description"></textarea></div>
+        <div class="grid-2"><div class="field"><label for="c-from">First day</label><input class="input" id="c-from" type="date" x-model="form.starts_on"></div>
+          <div class="field"><label for="c-to">Last day</label><input class="input" id="c-to" type="date" :min="form.starts_on" x-model="form.ends_on"></div></div>
+        <span class="label">Categories</span>
+        <div style="margin-top:6px"><template x-for="(k, i) in form.categories || []" :key="i"><div class="cat-row"><input class="input" maxlength="80" :aria-label="`Category ${i + 1}`" x-model="form.categories[i]"><button type="button" class="icon-btn" aria-label="Remove category" @click="form.categories.splice(i, 1)">✕</button></div></template></div>
+        <button type="button" class="link-btn" x-show="(form.categories || []).length < 8" @click="form.categories.push('')">+ Category</button>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Create</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'nominees'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" style="max-width:720px" @submit.prevent="announce" novalidate>
+        <h2 x-text="campaign?.title"></h2>
+        <p class="sub" x-text="{ selection: 'Choose one winner per category. A category can stay without a winner.', open: 'Winners can be chosen after the last day.', announced: 'The winners are on the award wall.' }[campaign?.status]"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <template x-for="k in modal === 'nominees' ? campaign.categories : []" :key="k">
+          <div style="margin-bottom:20px"><div class="card-head" style="margin-bottom:8px"><h3 x-text="k"></h3><button type="button" class="link-btn" x-show="winners[k]" @click="delete winners[k]">No winner</button></div>
+            <template x-for="n in nominees.filter((n) => n.category === k)" :key="n.employee_id">
+              <label class="nominee"><span style="display:flex; gap:10px; align-items:center"><input type="radio" :name="`w-${k}`" x-show="campaign.status === 'selection'" :checked="winners[k] === n.employee_id" @change="winners[k] = n.employee_id">
+                  <span style="flex:1"><b x-text="n.full_name"></b> <small class="muted" x-text="`${n.position_title} · ${n.department_name}`"></small></span>
+                  <span class="chip blue" x-text="AI.plural(n.nominations.length, 'nomination')"></span><span class="chip" x-show="n.recognition_notes" title="Recognition in continuous feedback" x-text="AI.plural(n.recognition_notes, 'praise note')"></span></span>
+                <template x-for="r in n.nominations" :key="r.id"><p x-text="`${r.nominator_name}: “${r.reason}”`"></p></template></label>
+            </template>
+            <div class="muted" style="font-size:13px" x-show="!nominees.some((n) => n.category === k)">No nominations</div>
+            <input class="input" x-show="winners[k]" maxlength="500" :aria-label="`Citation for ${k}`" placeholder="Citation for the award wall (optional, visible to everyone)" x-model="citations[k]"></div>
+        </template>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Close</button>
+          <button class="btn" x-show="campaign?.status === 'selection' && nominees.length" :disabled="busy || !Object.keys(winners).length">Announce the winners</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'delete'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal" role="dialog" aria-modal="true"><h2>Delete this program?</h2>
+        <p class="sub" x-text="campaign && `“${campaign.title}” and its nominations are deleted for good.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot"><button class="btn light" @click="modal = null">Keep</button><button class="btn danger" :disabled="busy" @click="remove()">Delete</button></div></div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function recognitionPage() {
+    return {
+      AI, ...aiActions(), isHR: false, nominates: false, tab: 'wall', wall: [], campaigns: [], nominations: [], loaded: false,
+      campaign: null, form: {}, nominees: [], winners: {}, citations: {},
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr');
+        this.nominates = user.roles.some((r) => ['employee', 'manager'].includes(r));
+        const hash = location.hash.slice(1);
+        this.show(hash === 'programs' || (hash === 'mine' && this.nominates) ? hash : 'wall');
+      },
+      show(tab) { this.tab = tab; history.replaceState(null, '', `#${tab}`); return this.load(); },
+      async load() {
+        this.loaded = false;
+        try {
+          if (this.tab === 'wall') this.wall = await api.get('/api/recognition/wall');
+          if (this.tab === 'programs') this.campaigns = await api.get('/api/recognition/campaigns');
+          if (this.tab === 'mine') this.nominations = await api.get('/api/recognition/nominations/mine');
+          this.loaded = true;
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async save(action, message) {
+        if (!await this.run(action, message)) return;
+        this.modal = null;
+        this.load();
+      },
+      openNominate(c) {
+        this.campaign = c;
+        this.form = { category: c.categories.find((k) => !c.my_categories.includes(k)), employee_id: null, reason: '' };
+        this.open('nominate');
+      },
+      nominate() { return this.save(() => api.post(`/api/recognition/campaigns/${this.campaign.id}/nominations`, this.form), 'Nomination sent'); },
+      openNew() {
+        this.form = { title: '', description: '', starts_on: hr.today(), ends_on: '', categories: ['Teamwork', 'Innovation'] };
+        this.open('new');
+      },
+      create() {
+        const f = this.form;
+        if (!f.starts_on || !f.ends_on) { this.error = 'Choose the first and the last day.'; return undefined; }
+        const body = { ...f, description: f.description || null, categories: f.categories.map((k) => k.trim()).filter(Boolean) };
+        return this.save(() => api.post('/api/recognition/campaigns', body), 'Program created');
+      },
+      async openNominees(c) {
+        const nominees = await this.run(() => api.get(`/api/recognition/campaigns/${c.id}/nominees`));
+        if (!nominees) return;
+        this.nominees = nominees;
+        this.campaign = c;
+        this.winners = {};
+        this.citations = {};
+        this.open('nominees');
+      },
+      announce() {
+        const winners = Object.entries(this.winners).map(([category, id]) => ({ category, employee_id: id, citation: this.citations[category] || null }));
+        return this.save(() => api.post(`/api/recognition/campaigns/${this.campaign.id}/announce`, { winners }), 'The winners are on the award wall');
+      },
+      remove() { return this.save(() => api.delete(`/api/recognition/campaigns/${this.campaign.id}`), 'Program deleted'); },
+    };
+  }
+</script>
+</body>
+</html>

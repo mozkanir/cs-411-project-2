@@ -25,3 +25,7 @@ from app.analytics.planning import models as planning_models  # noqa: F401
 from app.analytics.attrition import models as attrition_models  # noqa: F401
 from app.analytics.skills import models as skills_models  # noqa: F401
 from app.analytics.scenarios import models as scenario_models  # noqa: F401
+from app.ai.copilot import models as copilot_models  # noqa: F401
+from app.ai.workflows import models as workflow_models  # noqa: F401
+from app.ai.decisions import models as decision_models  # noqa: F401
+from app.ai.engagement import models as engagement_models  # noqa: F401

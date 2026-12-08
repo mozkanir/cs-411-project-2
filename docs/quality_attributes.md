@@ -56,7 +56,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 - Database transactions for critical operations (payroll runs, approvals), so that no operation is left half-completed.
 - Consistent validation and error handling across all modules.
 - A health-check endpoint and a database backup script.
-- Graceful degradation: if an AI component fails, the rest of the system keeps working (e.g. the HR Copilot returns a fallback answer).
+- Graceful degradation: if an AI component fails, the rest of the system keeps working (e.g. the HR Copilot switches to a fallback model and then to offline rules).
 
 ### 5. Usability
 

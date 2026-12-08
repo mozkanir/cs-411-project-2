@@ -1,0 +1,36 @@
+# Sick leave from a medical report: started by the document intake after the employee checked the dates.
+# HR compares the dates with the document, then the normal leave request is created and the manager decides on it
+# as always. Only HR is involved here, because the document contains health data.
+key: sick_leave_intake
+name: Sick leave from a medical report
+description: HR checks the dates of a medical report; then a sick leave request is created for the employee.
+start_roles: []
+events:
+  - event: document.verified
+    match: {kind: sick_note}
+    fields: {start_date: start_date, end_date: end_date, issuer: issuer}
+
+fields:
+  - {name: start_date, label: First day of sick leave, type: date}
+  - {name: end_date, label: Last day of sick leave, type: date}
+  - {name: issuer, label: Issued by, type: text, required: false}
+
+steps:
+  - id: hr_check
+    type: approval
+    title: Compare the dates with the medical report
+    approver: role:hr
+    timeout: 1d
+    escalate_to: role:hr     # a reminder: the document stays inside HR
+
+  - id: create_request
+    type: action
+    title: Create the sick leave request
+    action: leave.request
+    with: {leave_type: {value: SICK}, start_date: start_date, end_date: end_date}
+
+  - id: tell_requester
+    type: notify
+    title: Tell the employee
+    to: requester
+    message: "HR checked your document. Your leave request from {start_date} to {end_date} now waits for your manager."

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Surveys · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .open-surveys { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .open-surveys .card { gap: 8px; }
+    .open-surveys h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+    .open-surveys .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 8px; }
+    .q { border: 0; margin: 0 0 22px; padding: 0; min-width: 0; }
+    .q legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
+    .scale { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+    .scale label { position: relative; text-align: center; border-radius: 10px; padding: 9px 2px; background: var(--bg); font-weight: 650; cursor: pointer; }
+    .scale label:hover { box-shadow: inset 0 0 0 1px var(--ink-3); }
+    .scale label:has(input:checked) { background: var(--ink); color: #fff; }
+    .scale label:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--blue); }
+    .scale input { position: absolute; opacity: 0; inset: 0; }
+    .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); margin-top: 5px; }
+    .anonymous { background: var(--green-soft); color: #0f7a4f; border-radius: var(--r-md); padding: 12px 14px; font-size: 13px; margin-bottom: 20px; }
+    .q-row { display: grid; grid-template-columns: 1fr 232px 40px; gap: 8px; margin-bottom: 8px; }
+    .dep-list { max-height: 170px; overflow-y: auto; display: grid; gap: 4px; }
+    .dep-list .check { padding: 6px 10px; font-size: 13.5px; }
+    @media (max-width: 560px) { .scale.eleven { grid-auto-flow: row; grid-template-columns: repeat(6, 1fr); } .q-row { grid-template-columns: 1fr 40px; } .q-row .input:first-child { grid-column: 1 / -1; } }
+  </style>
+</head>
+<body data-page="surveys" data-roles="employee,manager,hr,recruiter,payroll,executive,admin">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="surveysPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>Surveys</h1></div>
+      <div class="actions">
+        <div class="seg-tabs" x-show="isHR">
+          <button :class="tab === 'mine' && 'on'" @click="show('mine')">For me</button>
+          <button :class="tab === 'manage' && 'on'" @click="show('manage')">Manage</button>
+        </div>
+        <button class="btn" x-show="tab === 'manage'" @click="openEdit(null)">New survey</button>
+      </div>
+    </div>
+
+    <section class="open-surveys" x-show="tab === 'mine'">
+      <template x-for="s in mine" :key="s.id">
+        <article class="card rise"><h3 x-text="s.title"></h3><div class="muted" style="font-size:13px" x-text="s.description"></div>
+          <div class="foot"><small class="muted" x-text="`${AI.plural(s.questions.length, 'question')} · until ${fmt.date(s.ends_on)}`"></small>
+            <span class="chip green" x-show="s.answered">Answered</span><button class="btn sm" x-show="!s.answered" @click="openAnswer(s)">Answer</button></div></article>
+      </template>
+    </section>
+    <article class="card" x-show="tab === 'mine' && loaded && !mine.length"><div class="empty"><b>No open surveys</b>You get a notification when HR asks for your opinion.</div></article>
+
+    <article class="card flush rise" x-show="tab === 'manage'">
+      <div class="table-wrap" x-show="surveys.length"><table class="table">
+        <thead><tr><th>Survey</th><th>Last day</th><th>Answers</th><th>Status</th><th class="right"></th></tr></thead>
+        <tbody><template x-for="s in surveys" :key="s.id">
+          <tr><td><b x-text="s.title"></b><div class="muted" style="font-size:12.5px" x-text="`${audience(s)} · ${AI.plural(s.questions.length, 'question')}`"></div></td>
+            <td x-text="fmt.date(s.ends_on)"></td>
+            <td class="num" x-text="s.status === 'draft' ? '—' : `${s.responses ?? 0} of ${s.invited}`"></td>
+            <td><span class="chip" :class="AI.surveyChip[s.status]" x-text="AI.survey[s.status]"></span></td>
+            <td class="right">
+              <button class="btn light sm" x-show="s.status === 'draft'" @click="openEdit(s)">Edit</button>
+              <button class="btn sm" x-show="s.status === 'draft'" @click="openConfirm('publish', s)">Publish</button>
+              <button class="btn light sm" x-show="s.status === 'open'" @click="openConfirm('close', s)">End now</button>
+              <button class="btn sm" x-show="s.texts_to_analyse" :disabled="busy" @click="analyse(s)" x-text="analysing === s.id ? `Reading… ${s.texts_to_analyse} left` : `Analyse ${AI.plural(s.texts_to_analyse, 'comment')}`"></button>
+              <a class="btn light sm" x-show="s.status === 'closed'" :href="`/engagement.html?survey=${s.id}`">Results</a></td></tr>
+        </template></tbody></table></div>
+      <div class="empty" x-show="loaded && !surveys.length"><b>No surveys yet</b>Create one, check it and publish it.</div>
+    </article>
+
+    <!-- Answer -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'answer'" x-cloak @keydown.escape.window="modal = null">
+      <form class="modal" style="max-width:640px" @submit.prevent="submit" novalidate>
+        <h2 x-text="survey?.title"></h2><p class="sub" x-text="survey?.description || ''"></p>
+        <div class="anonymous" x-text="survey && `Your answers are stored without your name. Results are shown only for groups with at least ${survey.min_responses} answers. Once sent, answers cannot be changed. Do not name people in the comments.`"></div>
+        <template x-for="q in survey?.questions || []" :key="q.id">
+          <fieldset class="q"><legend x-text="q.text"></legend>
+            <template x-if="q.kind !== 'text'"><div>
+              <div class="scale" :class="q.kind === 'enps' && 'eleven'"><template x-for="v in values(q.kind)" :key="v">
+                <label :title="q.kind === 'likert' ? AI.scale[v] : ''"><input type="radio" :name="`q-${q.id}`" :value="v" :aria-label="q.kind === 'likert' ? `${v}, ${AI.scale[v]}` : v" @change="answers[q.id] = v"><span x-text="v"></span></label></template></div>
+              <div class="ends"><span x-text="q.kind === 'likert' ? AI.scale[1] : 'Not at all likely'"></span><span x-text="q.kind === 'likert' ? AI.scale[5] : 'Extremely likely'"></span></div>
+            </div></template>
+            <template x-if="q.kind === 'text'"><textarea class="input" rows="3" maxlength="2000" placeholder="Optional" :aria-label="q.text" x-model="answers[q.id]"></textarea></template>
+          </fieldset>
+        </template>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Later</button><button class="btn" :disabled="busy">Send my answers</button></div>
+      </form>
+    </div>
+
+    <!-- Create and edit -->
+    <div class="modal-backdrop fade-in" x-show="modal === 'edit'" x-cloak @keydown.escape.window="modal = null">
+      <form class="modal" style="max-width:720px" @submit.prevent="save" novalidate>
+        <h2 x-text="form.id ? 'Edit survey' : 'New survey'"></h2>
+        <p class="sub">A draft can be changed until you publish it.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="grid-2"><div class="field"><label for="s-title">Title</label><input class="input" id="s-title" maxlength="150" x-model="form.title"></div>
+          <div class="field"><label for="s-end">Last day to answer</label><input class="input" id="s-end" type="date" :min="hr.today()" x-model="form.ends_on"></div></div>
+        <div class="field"><label for="s-desc">Introduction <span class="muted">(optional)</span></label><textarea class="input" id="s-desc" rows="2" maxlength="2000" x-model="form.description"></textarea></div>
+        <div class="field"><span class="label">Who is asked?</span>
+          <label class="check"><input type="checkbox" :checked="!form.some" @change="form.some = !$event.target.checked"> Everyone</label>
+          <div class="dep-list" x-show="form.some"><template x-for="d in form.department_ids ? departments : []" :key="d.id"><label class="check"><input type="checkbox" :value="d.id" x-model.number="form.department_ids"><span x-text="d.name"></span></label></template></div>
+          <span class="hint" x-show="form.some">Sub-departments are included.</span></div>
+        <span class="label">Questions</span>
+        <div style="margin-top:6px"><template x-for="(q, i) in form.questions || []" :key="q.key">
+          <div class="q-row"><input class="input" maxlength="300" :aria-label="`Question ${i + 1}`" x-model="q.text"><select class="input" aria-label="Kind of answer" x-model="q.kind"><template x-for="(label, key) in AI.question" :key="key"><option :value="key" :selected="key === q.kind" x-text="label"></option></template></select>
+            <button type="button" class="icon-btn" aria-label="Remove question" @click="form.questions.splice(i, 1)">✕</button></div></template></div>
+        <button type="button" class="link-btn" x-show="(form.questions || []).length < 20" @click="addQuestion()">+ Question</button>
+        <div class="modal-foot"><button type="button" class="btn danger left" x-show="form.id" :disabled="busy" @click="remove()">Delete draft</button>
+          <button type="button" class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy">Save draft</button></div>
+      </form>
+    </div>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'confirm'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2 x-text="step === 'publish' ? 'Publish this survey?' : 'End this survey now?'"></h2>
+        <p class="sub" x-text="step === 'publish' ? `“${survey?.title}” is sent to ${survey ? audience(survey).toLowerCase() : ''}. Afterwards the questions cannot be changed.` : `Nobody can answer “${survey?.title}” any more, and the results become visible.`"></p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <div class="modal-foot"><button class="btn light" @click="modal = null">Cancel</button><button class="btn" :disabled="busy" @click="proceed()" x-text="step === 'publish' ? 'Publish' : 'End survey'"></button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/hr.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function surveysPage() {
+    let nextKey = 0;
+    const question = (kind, text) => ({ key: ++nextKey, kind, text });
+    return {
+      AI, hr, ...aiActions(), isHR: false, tab: 'mine', mine: [], surveys: [], departments: [], loaded: false,
+      survey: null, answers: {}, form: {}, step: '', analysing: null,
+
+      async init() {
+        const user = await window.session;
+        this.isHR = user.roles.includes('hr');
+        if (this.isHR) { try { this.departments = await api.get('/api/departments'); } catch (err) { Alpine.store('toast').error(err); } }
+        this.show(this.isHR && location.hash === '#manage' ? 'manage' : 'mine');
+      },
+      show(tab) { this.tab = tab; history.replaceState(null, '', `#${tab}`); return this.load(); },
+      async load() {
+        this.loaded = false;
+        try {
+          if (this.tab === 'mine') this.mine = await api.get('/api/surveys/mine');
+          else this.surveys = await api.get('/api/surveys');
+          this.loaded = true;
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      audience(s) {
+        if (!s.department_ids.length) return 'Everyone';
+        return s.department_ids.map((id) => this.departments.find((d) => d.id === id)?.name || `Department ${id}`).join(', ');
+      },
+
+      values(kind) { return kind === 'likert' ? [1, 2, 3, 4, 5] : [...Array(11).keys()]; },
+      openAnswer(survey) { this.survey = null; this.$nextTick(() => { this.survey = survey; this.answers = {}; this.open('answer'); }); },
+      async submit() {
+        const missing = this.survey.questions.filter((q) => q.kind !== 'text' && this.answers[q.id] === undefined).length;
+        if (missing) { this.error = `Please answer ${AI.plural(missing, 'more question')}. Only the comments are optional.`; return; }
+        const answers = this.survey.questions.filter((q) => q.kind !== 'text' || (this.answers[q.id] || '').trim())
+          .map((q) => (q.kind === 'text' ? { question_id: q.id, text: this.answers[q.id] } : { question_id: q.id, value: this.answers[q.id] }));
+        if (!await this.run(() => api.post(`/api/surveys/${this.survey.id}/responses`, { answers }), 'Thank you for your answers')) return;
+        this.answers = {};
+        this.modal = null;
+        this.load();
+      },
+
+      openEdit(s) {
+        this.form = s
+          ? { id: s.id, title: s.title, description: s.description || '', ends_on: s.ends_on, some: s.department_ids.length > 0,
+              department_ids: [...s.department_ids], questions: s.questions.map((q) => question(q.kind, q.text)) }
+          : { title: '', description: '', ends_on: '', some: false, department_ids: [], questions: [
+              question('likert', 'I enjoy my work.'), question('likert', 'My manager supports me.'),
+              question('enps', 'How likely are you to recommend our company as a place to work?'), question('text', 'What should we change?')] };
+        this.open('edit');
+      },
+      addQuestion() { this.form.questions.push(question('likert', '')); },
+      async save() {
+        const f = this.form;
+        if (!f.ends_on) { this.error = 'Choose the last day to answer.'; return; }
+        if (f.some && !f.department_ids.length) { this.error = 'Choose at least one department, or everyone.'; return; }
+        const body = { title: f.title, description: f.description || null, ends_on: f.ends_on,
+                       department_ids: f.some ? f.department_ids : [], questions: f.questions.map(({ kind, text }) => ({ kind, text })) };
+        if (!await this.run(() => (f.id ? api.request('PUT', `/api/surveys/${f.id}`, body) : api.post('/api/surveys', body)), 'Draft saved')) return;
+        this.modal = null;
+        this.load();
+      },
+      async remove() {
+        if (!await this.run(() => api.delete(`/api/surveys/${this.form.id}`), 'Draft deleted')) return;
+        this.modal = null;
+        this.load();
+      },
+      openConfirm(step, survey) { this.step = step; this.survey = survey; this.open('confirm'); },
+      async proceed() {
+        if (!await this.run(() => api.post(`/api/surveys/${this.survey.id}/${this.step}`), this.step === 'publish' ? 'Survey published' : 'Survey ended')) return;
+        this.modal = null;
+        this.load();
+      },
+      /** The comments are read in batches; this repeats until none is left. */
+      async analyse(s) {
+        this.analysing = s.id;
+        await this.run(async () => {
+          let left = s.texts_to_analyse;
+          while (left) {
+            const updated = await api.post(`/api/surveys/${s.id}/analyse`);
+            if (updated.texts_to_analyse >= left) throw new Error('The comments could not be analysed. Please try again later.');
+            left = updated.texts_to_analyse;
+            s.texts_to_analyse = left;
+          }
+        }, 'Comments analysed');
+        this.analysing = null;
+      },
+    };
+  }
+</script>
+</body>
+</html>

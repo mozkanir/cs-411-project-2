@@ -239,6 +239,51 @@ def on_scenario_decided(db, scenario_name, accepted, decided_by, note=None, deci
         service.notify(db, user_id, f"Scenario {verb}", body, link="/scenarios.html")
 
 
+def on_workflow_step_assigned(db, instance_id, workflow_name, step_title, requester_name, user_ids, escalated=False, **_):
+    """Someone has to decide in a workflow (Module 4, 4.2.2); escalated: nobody decided in time."""
+    title = "Overdue: a decision is needed" if escalated else "A decision is needed"
+    for user_id in user_ids:
+        service.notify(db, user_id, title, f"{workflow_name} of {requester_name}: {step_title}.",
+                       link=f"/workflows.html?id={instance_id}")
+
+
+def on_workflow_message(db, instance_id, title, message, user_ids, **_):
+    for user_id in user_ids:
+        service.notify(db, user_id, title, message, link=f"/workflows.html?id={instance_id}")
+
+
+def on_workflow_finished(db, instance_id, workflow_name, status, requester_user_id, actor_user_id=None, **_):
+    if requester_user_id != actor_user_id:
+        service.notify(db, requester_user_id, f"{workflow_name}: {status}", f"Your request was {status}.",
+                       link=f"/workflows.html?id={instance_id}")
+
+
+def on_workflow_failed(db, instance_id, workflow_name, requester_name, requester_user_id, **_):
+    """HR can correct the cause and try again; the requester knows that it takes longer."""
+    link = f"/workflows.html?id={instance_id}"
+    service.notify(db, requester_user_id, f"{workflow_name}: delayed",
+                   "A step could not be carried out. HR has been informed.", link=link)
+    for user_id in users.active_ids_with_role(db, "hr"):
+        if user_id != requester_user_id:
+            service.notify(db, user_id, "A workflow needs your help",
+                           f"{workflow_name} of {requester_name} could not be continued.", link=link)
+
+
+def on_survey_published(db, title, ends_on, user_ids, **_):
+    """Everyone who is invited (Module 4, 4.2.4). Nobody is reminded: that would need to know who has not answered."""
+    for user_id in user_ids:
+        service.notify(db, user_id, "Your opinion counts",
+                       f"The anonymous survey \"{title}\" is open until {ends_on:%d %b %Y}.", link="/surveys.html")
+
+
+def on_award_given(db, campaign_title, category, winner_name, winner_user_id, manager_user_id=None, **_):
+    service.notify(db, winner_user_id, "Congratulations, you won an award",
+                   f"{campaign_title}: {category}. Your award is on the recognition wall.", link="/recognition.html")
+    if manager_user_id and manager_user_id != winner_user_id:
+        service.notify(db, manager_user_id, "Someone in your team won an award",
+                       f"{winner_name} won {category} ({campaign_title}).", link="/recognition.html")
+
+
 def register(bus: EventBus) -> None:
     bus.subscribe("user.created", on_user_created)
     bus.subscribe("user.password_reset", on_password_reset)
@@ -270,3 +315,9 @@ def register(bus: EventBus) -> None:
     bus.subscribe("role.suggested", on_role_suggested)
     bus.subscribe("scenario.submitted", on_scenario_submitted)
     bus.subscribe("scenario.decided", on_scenario_decided)
+    bus.subscribe("workflow.step_assigned", on_workflow_step_assigned)
+    bus.subscribe("workflow.message", on_workflow_message)
+    bus.subscribe("workflow.finished", on_workflow_finished)
+    bus.subscribe("workflow.failed", on_workflow_failed)
+    bus.subscribe("survey.published", on_survey_published)
+    bus.subscribe("award.given", on_award_given)

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow definitions · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .defs { display: grid; gap: 14px; }
+    .def-steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .def-steps li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+    .def-steps li::before { content: counter(step); width: 24px; height: 24px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .def-steps li:last-child { border-bottom: 0; }
+    .def-steps small { display: block; color: var(--ink-3); }
+    .yaml { background: var(--dark); color: #e6e8ec; border-radius: var(--r-md); padding: 16px; overflow-x: auto; font: 12.5px/1.55 ui-monospace, Consolas, monospace; margin: 12px 0 0; }
+    textarea.code { font: 12.5px/1.55 ui-monospace, Consolas, monospace; }
+    .problems { margin: 0; padding-left: 18px; }
+  </style>
+</head>
+<body data-page="workflow-definitions" data-roles="hr">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="definitionsPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow">Assistant</div><h1>Workflow definitions</h1></div>
+      <div class="actions"><button class="btn light" @click="openCheck('')">Check a definition</button></div>
+    </div>
+
+    <p class="muted" style="margin:0 0 18px; max-width:78ch">Every workflow is a YAML file in the folder <b>backend/workflows</b>. The files are read and checked when the server starts; a file with mistakes is not used.
+      Requests that are already running keep the definition they started with.</p>
+
+    <section class="defs">
+      <template x-for="d in files" :key="d.filename">
+        <article class="card rise">
+          <div class="card-head"><div><h3 style="font-size:17px" x-text="d.workflow?.name || d.filename"></h3><small class="muted" x-text="d.filename"></small></div>
+            <span class="chip" :class="d.errors.length ? 'red' : 'green'" x-text="d.errors.length ? 'Not in use' : 'Active'"></span></div>
+          <div class="form-error" x-show="d.errors.length"><ul class="problems"><template x-for="(e, i) in d.errors" :key="i"><li x-text="e"></li></template></ul></div>
+          <template x-if="d.workflow"><div class="bento">
+            <div class="span-5">
+              <p style="margin-top:0" x-text="d.workflow.description"></p>
+              <div class="label">Starts</div>
+              <p style="margin:4px 0 14px" x-text="d.events.length ? `automatically: ${d.events.join(', ')}` : 'from the form on the Workflows page'"></p>
+              <div class="label">Form</div>
+              <div class="chips" style="margin-top:6px"><template x-for="f in d.workflow.fields" :key="f.name"><span class="chip" x-text="f.label + (f.required ? '' : ' (optional)')"></span></template></div>
+            </div>
+            <ol class="def-steps span-7"><template x-for="s in d.workflow.steps" :key="s.id">
+              <li><div><b x-text="s.title"></b><small x-text="details(s)"></small></div><span class="chip" style="align-self:center" x-text="AI.stepType[s.type] || s.type"></span></li>
+            </template></ol>
+          </div></template>
+          <details style="margin-top:14px"><summary class="link-btn" style="cursor:pointer">Show the YAML</summary><pre class="yaml" tabindex="0" x-text="d.source"></pre>
+            <button class="btn light sm" style="margin-top:10px" @click="openCheck(d.source)">Try a change</button></details>
+        </article>
+      </template>
+      <article class="card" x-show="loaded && !files.length"><div class="empty"><b>No workflow files</b>Add a YAML file to the folder and restart the server.</div></article>
+    </section>
+
+    <div class="modal-backdrop fade-in" x-show="modal === 'check'" x-cloak @keydown.escape.window="modal = null" @click.self="modal = null">
+      <form class="modal" style="max-width:860px" @submit.prevent="check" novalidate>
+        <h2>Check a definition</h2>
+        <p class="sub">Nothing is saved: this only tells you whether a file would work.</p>
+        <div class="form-error" x-show="error" x-text="error"></div>
+        <textarea class="input code" rows="18" spellcheck="false" aria-label="YAML" x-model="source" @input="result = null"></textarea>
+        <div style="margin-top:12px" x-show="result">
+          <div class="chip green" x-show="result?.valid" x-text="result?.valid && `Valid: ${result.workflow.name}, ${AI.plural(result.workflow.steps.length, 'step')}`"></div>
+          <div class="form-error" style="margin:0" x-show="result && !result.valid"><ul class="problems"><template x-for="(e, i) in result?.errors || []" :key="i"><li x-text="e"></li></template></ul></div>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn light" @click="modal = null">Close</button><button class="btn" :disabled="busy || !source.trim()">Check</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function definitionsPage() {
+    return {
+      AI, ...aiActions(), files: [], loaded: false, source: '', result: null,
+      async init() {
+        await window.session;
+        try { this.files = await api.get('/api/workflows/definitions'); this.loaded = true; } catch (err) { Alpine.store('toast').error(err); }
+      },
+      details(s) {
+        return [s.who, s.timeout && `time limit ${s.timeout}`, s.escalate_to && `then ${s.escalate_to}`].filter(Boolean).join(' · ');
+      },
+      openCheck(source) { this.source = source; this.result = null; this.open('check'); },
+      async check() {
+        const result = await this.run(() => api.post('/api/workflows/definitions/check', { source: this.source }));
+        if (result) this.result = result;
+      },
+    };
+  }
+</script>
+</body>
+</html>

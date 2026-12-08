@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Engagement · HRM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    .mood { display: flex; height: 14px; gap: 2px; margin: 4px 0 10px; }
+    .mood i { display: block; min-width: 0; border-radius: 4px; }
+    .mood .pos { background: var(--blue); } .mood .neu { background: var(--line-2); } .mood .neg { background: var(--orange); }
+    .mood-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--ink-2); }
+    .mood-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+    .topic::first-letter { text-transform: uppercase; }
+    .q-result { display: grid; grid-template-columns: 1fr 130px 70px; gap: 14px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+    .q-result:last-child { border-bottom: 0; }
+    .q-result .track { height: 12px; background: var(--bg); border-radius: 4px; }
+    .q-result .track i { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
+    .q-result b { text-align: right; }
+    td.hidden-group { color: var(--ink-3); font-size: 13px; }
+  </style>
+</head>
+<body data-page="engagement" data-roles="hr,executive,manager">
+<div class="shell" x-data x-cloak x-show="$store.session.user">
+  <aside data-sidebar></aside>
+  <main class="main" x-data="engagementPage()">
+    <header data-topbar></header>
+
+    <div class="page-head">
+      <div><div class="eyebrow" x-text="results ? results.scope : 'Assistant'"></div><h1>Engagement</h1></div>
+      <div class="actions">
+        <select class="input" style="width:auto" aria-label="Survey" x-show="d?.trend.length" x-model.number="surveyId" @change="choose()">
+          <template x-for="t in [...(d?.trend || [])].reverse()" :key="t.survey_id"><option :value="t.survey_id" :selected="t.survey_id === surveyId" x-text="`${t.title} (${fmt.date(t.ended_on)})`"></option></template>
+        </select>
+        <a class="btn light" href="/surveys.html#manage" x-show="$store.session.has('hr')">Manage surveys</a>
+      </div>
+    </div>
+
+    <article class="card" x-show="d && !results"><div class="empty"><b>No results yet</b>Results appear here when a survey has ended.</div></article>
+
+    <template x-if="results"><div :class="loading && 'refetching'">
+      <div class="form-error" style="background:var(--orange-soft); color:#b8501f" x-show="results.texts_to_analyse" x-text="`${AI.plural(results.texts_to_analyse, 'comment')} not analysed yet${$store.session.has('hr') ? ': start the analysis on the Surveys page' : ''}.`"></div>
+      <article class="card" style="margin-bottom:14px" x-show="results.total.suppressed"><div class="empty"><b>Too few answers</b><span x-text="`Results are shown only for groups with at least ${results.min_responses} answers, so nobody can be recognised.`"></span></div></article>
+
+      <section class="kpi-row" x-show="!results.total.suppressed">
+        <article class="card kpi"><div class="kpi-head"><span>Engagement score</span></div><div class="kpi-value num"><span x-text="results.total.score === null ? '—' : Math.round(results.total.score)"></span><small>of 100</small></div><div class="kpi-delta" x-text="change('score', 'points')"></div></article>
+        <article class="card kpi"><div class="kpi-head"><span>eNPS</span></div><div class="kpi-value num" x-text="AI.signed(results.total.enps)"></div><div class="kpi-delta" x-text="change('enps', 'points')"></div><div class="kpi-note">Promoters minus detractors, −100 to +100</div></article>
+        <article class="card kpi"><div class="kpi-head"><span>Participation</span></div><div class="kpi-value num" x-text="AI.percent(results.total.participation)"></div><div class="kpi-note" x-text="`${results.total.responses} of ${results.total.invited} people`"></div></article>
+        <article class="card kpi"><div class="kpi-head"><span>Recognition</span></div><div class="kpi-value num"><span x-text="d.recognition.awards"></span><small>awards</small></div><div class="kpi-note" x-text="`${AI.plural(d.recognition.nominations, 'nomination')} in 12 months · ${AI.plural(d.recognition.open_campaigns, 'open program')}`"></div></article>
+      </section>
+
+      <section class="bento">
+        <article class="card span-7" x-show="d.trend.length > 1"><div class="card-head"><h3>Score over time</h3></div>
+          <div class="chart" x-effect="charts.line($el, { labels: d.trend.map((t) => day(t.ended_on)), categories: true, categoryName: 'Survey of ', series: [{ name: 'Engagement score', values: d.trend.map((t) => t.score) }], height: 220 })"></div>
+          <details style="margin-top:10px"><summary class="link-btn" style="cursor:pointer">Show as a table</summary><div class="table-wrap"><table class="table"><thead><tr><th>Survey</th><th class="right">Score</th><th class="right">eNPS</th><th class="right">Participation</th></tr></thead>
+            <tbody><template x-for="t in d.trend" :key="t.survey_id"><tr><td x-text="`${t.title}, ${fmt.date(t.ended_on)}`"></td><td class="right num" x-text="t.score === null ? '—' : Math.round(t.score)"></td><td class="right num" x-text="AI.signed(t.enps)"></td><td class="right num" x-text="AI.percent(t.participation)"></td></tr></template></tbody></table></div></details></article>
+
+        <article class="card" :class="d.trend.length > 1 ? 'span-5' : 'span-12'" x-show="!results.total.suppressed"><div class="card-head"><h3>What people write</h3></div>
+          <div x-show="results.total.positive !== null">
+            <div class="mood" role="img" :aria-label="`Positive ${AI.percent(results.total.positive)}, neutral ${AI.percent(results.total.neutral)}, negative ${AI.percent(results.total.negative)}`">
+              <i class="pos" :style="{ flex: results.total.positive || 0 }" x-show="results.total.positive"></i><i class="neu" :style="{ flex: results.total.neutral || 0 }" x-show="results.total.neutral"></i><i class="neg" :style="{ flex: results.total.negative || 0 }" x-show="results.total.negative"></i></div>
+            <div class="mood-key"><span><i style="background:var(--blue)"></i><span x-text="`Positive ${AI.percent(results.total.positive)}`"></span></span><span><i style="background:var(--line-2)"></i><span x-text="`Neutral ${AI.percent(results.total.neutral)}`"></span></span><span><i style="background:var(--orange)"></i><span x-text="`Negative ${AI.percent(results.total.negative)}`"></span></span></div>
+          </div>
+          <div class="hbars" style="margin-top:18px" x-show="results.total.topics.length"><template x-for="t in results.total.topics" :key="t.topic">
+            <div class="hbar"><span class="topic" x-text="t.topic"></span><span class="track"><i :style="{ width: `${100 * t.count / Math.max(...results.total.topics.map((x) => x.count))}%` }"></i></span><b x-text="t.count"></b></div></template></div>
+          <div class="chart-empty" x-show="results.total.positive === null && !results.total.topics.length">Not enough analysed comments</div>
+          <p class="muted" style="font-size:12px; margin:14px 0 0" x-text="`Comments are never shown. Topics appear when at least ${results.min_responses} people mention them.${results.lexicon_used ? ' Some comments were analysed with a word list instead of a language model.' : ''}`"></p></article>
+
+        <article class="card span-12" x-show="!results.total.suppressed && results.total.questions.some((q) => q.average !== null)"><div class="card-head"><h3>Questions</h3></div>
+          <template x-for="q in results.total.questions.filter((q) => q.average !== null)" :key="q.question_id">
+            <div class="q-result"><div><span x-text="q.text"></span><div class="muted" style="font-size:12px" x-show="q.distribution" x-text="spread(q)"></div></div>
+              <div class="track"><i :style="{ width: `${q.kind === 'likert' ? (q.average - 1) * 25 : q.average * 10}%` }"></i></div>
+              <b class="num" x-text="`${q.average.toFixed(1)} / ${q.kind === 'likert' ? 5 : 10}`"></b></div></template></article>
+
+        <article class="card flush span-12" x-show="results.departments.length"><div class="toolbar"><h3 style="margin:0; font-size:14px">Departments</h3></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Department</th><th class="right">Answers</th><th class="right">Participation</th><th class="right">Score</th><th class="right">eNPS</th><th class="right">Negative comments</th></tr></thead>
+            <tbody><template x-for="(g, i) in results.departments" :key="i"><tr><td><b x-text="g.name"></b></td>
+              <td class="hidden-group" colspan="5" x-show="g.suppressed">Hidden to protect anonymity</td>
+              <td class="right num" x-show="!g.suppressed" x-text="`${g.responses} of ${g.invited}`"></td><td class="right num" x-show="!g.suppressed" x-text="AI.percent(g.participation)"></td>
+              <td class="right num" x-show="!g.suppressed" x-text="g.score === null ? '—' : Math.round(g.score)"></td><td class="right num" x-show="!g.suppressed" x-text="AI.signed(g.enps)"></td><td class="right num" x-show="!g.suppressed" x-text="AI.percent(g.negative)"></td></tr></template></tbody></table></div></article>
+      </section>
+    </div></template>
+  </main>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/shell.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script src="/assets/js/ai.js"></script>
+<script>
+  function engagementPage() {
+    return {
+      AI, d: null, results: null, surveyId: null, loading: false,
+      async init() {
+        await window.session;
+        try {
+          this.d = await api.get('/api/engagement');
+          this.results = this.d.latest;
+          this.surveyId = this.results?.survey_id ?? null;
+          const wanted = Number(new URLSearchParams(location.search).get('survey'));
+          if (wanted && wanted !== this.surveyId && this.d.trend.some((t) => t.survey_id === wanted)) { this.surveyId = wanted; await this.choose(); }
+        } catch (err) { Alpine.store('toast').error(err); }
+      },
+      async choose() {
+        const id = this.surveyId;
+        this.loading = true;
+        try {
+          const results = await api.get(`/api/surveys/${id}/results`);
+          if (id !== this.surveyId) return; // another survey was chosen meanwhile
+          this.results = results;
+          history.replaceState(null, '', `?survey=${id}`);
+        } catch (err) { Alpine.store('toast').error(err); } finally { this.loading = false; }
+      },
+      day(iso) { return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }); },
+      /** Difference to the survey before the one that is shown. */
+      change(key, unit) {
+        const i = this.d.trend.findIndex((t) => t.survey_id === this.surveyId);
+        const before = i > 0 ? this.d.trend[i - 1][key] : null;
+        const now = this.results.total[key];
+        if (before === null || now === null) return '';
+        return `${AI.signed(Math.round(now) - Math.round(before))} ${unit} since the previous survey`;
+      },
+      spread(q) { return Object.entries(q.distribution).map(([value, n]) => `${value}: ${n}`).join('  ·  '); },
+    };
+  }
+</script>
+</body>
+</html>

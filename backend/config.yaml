@@ -12,7 +12,8 @@ app:
 
 security:
   # Secrets (secret key, encryption key, admin password) are NOT stored here.
-  # Set HRM_SECRET_KEY, HRM_ENCRYPTION_KEY and HRM_ADMIN_PASSWORD in production.
+  # Set HRM_SECRET_KEY, HRM_ENCRYPTION_KEY and HRM_ADMIN_PASSWORD in production
+  # (environment variables or backend/.env).
   cookie_secure: false
   bcrypt_rounds: 12
   bootstrap_admin_email: "admin@hrm.local"
@@ -98,3 +99,44 @@ analytics:
     sensitivity_attrition_pct: 25    # sensitivity check: attrition ± 25 %
     sensitivity_growth_pts: 5        # … revenue growth ± 5 points
     sensitivity_effect_pct: 50       # … behavioural effects of the attrition model ± 50 %
+
+ai:
+  # Module 4 – AI-Powered HR Experience & Process Automation
+  llm:                               # the language model (NFR-MOD-08); the key comes from GROQ_API_KEY, never from here
+    provider: groq                   # groq | local (on-premise, same chat-completions protocol) | fake (rules only, no network)
+    groq_base_url: "https://api.groq.com/openai/v1"
+    local_base_url: "http://localhost:11434/v1"   # Ollama; vLLM: http://<server>:8000/v1
+    tasks:                           # one model per task; model names change only here
+      copilot: {model: "qwen/qwen3.8-27b", max_output_tokens: 700}
+      extraction: {model: "qwen/qwen3.8-27b", max_output_tokens: 700}
+      explanation: {model: "qwen/qwen3.8-27b", max_output_tokens: 700}
+      sentiment: {model: "qwen/qwen3.8-27b", max_output_tokens: 1500}
+    fallback_model: "openai/gpt-oss-120b"   # used when the task's model is gone or keeps failing (null: none)
+    reasoning_effort:                # the least thinking each model supports, for short response times
+      "qwen/qwen3.8-27b": "none"
+      "openai/gpt-oss-120b": "low"
+    timeout_seconds: 12              # one attempt
+    total_seconds: 30                # all attempts with both models; then the offline rules answer
+    max_retries: 2                   # per model, with exponential backoff
+    backoff_seconds: 1
+    cooldown_seconds: 30             # a model that kept failing is not tried again for this long
+    model_gone_seconds: 600          # … and a model the provider no longer offers
+    log_payloads: false              # development only: print the redacted payload that leaves the system
+  copilot:                           # HR Copilot (4.2.1)
+    retriever: bm25                  # how policy passages are found (AD-29)
+    passages: 4                      # passages sent to the model with a question
+    passage_chars: 700               # length of a passage; used when a policy is saved
+    min_relevance: 0.35              # share of a question a passage must cover, otherwise "I don't know"
+    earlier_questions: 2             # earlier questions (never answers) sent along for follow-up questions
+    action_minutes: 10               # a proposed action must be confirmed within this time
+    history_days: 180                # older conversations are deleted
+  workflows:                         # workflow automation and document intake (4.2.2)
+    definitions_dir: "./workflows"   # YAML files; the timeouts of the steps are in these files (NFR-MOD-09)
+    tick_seconds: 30                 # how often deadlines and timers are checked (10 for a live demo)
+    document_days: 90                # uploaded files are deleted after this time
+  decisions:                         # decision support (4.2.3)
+    max_options: 5                   # options in a memo
+    history_days: 730                # older memos and decisions are deleted
+  engagement:                        # surveys and recognition programs (4.2.4)
+    min_responses: 5                 # results need this many responses (at least 3); fixed for a survey when it is published
+    analysis_batch: 20               # free texts per call to the model

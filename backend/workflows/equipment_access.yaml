@@ -1,0 +1,49 @@
+# Equipment & system access: manager -> IT -> HR.
+# To show an escalation live, set timeout to 1m and ai.workflows.tick_seconds in config.yaml to 10, then restart.
+key: equipment_access
+name: Equipment & system access
+description: Ask for equipment or access to a system. Your manager agrees, IT provides it and HR records company assets.
+start_roles: [employee, manager, hr, recruiter, payroll, executive, admin]
+
+fields:
+  - {name: item, label: "What do you need?", type: choice, options: [Laptop, Phone, Monitor, System access, Accessory]}
+  - {name: details, label: Model or name of the system, type: text}
+  - {name: needed_by, label: Needed by, type: date}
+  - {name: reason, label: "Why do you need it?", type: long_text}
+
+steps:
+  - id: manager_approval
+    type: approval
+    title: Approve the request
+    approver: requester_manager
+    timeout: 2d
+    escalate_to: role:hr
+
+  - id: it_provides
+    type: approval
+    title: Provide the equipment or access
+    approver: role:admin
+    approve_label: Provided
+    timeout: 3d
+    escalate_to: role:hr
+
+  - id: is_asset
+    type: condition
+    title: Is it a company asset that HR records?
+    field: item
+    operator: in
+    value: [Laptop, Phone, Monitor, System access]
+    then: hr_records
+    else: tell_requester
+
+  - id: hr_records
+    type: approval
+    title: Record the asset or access in the personnel file
+    approver: role:hr
+    approve_label: Recorded
+
+  - id: tell_requester
+    type: notify
+    title: Tell the requester
+    to: requester
+    message: "{item} ({details}) is ready for you."

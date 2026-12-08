@@ -7,8 +7,9 @@ This repository contains the **platform** (users, roles, sign-in, audit log, not
 self-service), **Module 2 – Talent** (competencies, recruitment, onboarding, performance, learning and career)
 and **Module 3 – People Analytics**: 3.2.1, the **HR analytics dashboard**, 3.2.2,
 **workforce planning & forecasting**, 3.2.3, **employee retention & attrition prediction**, 3.2.4,
-**skills & talent intelligence**, and 3.2.5, **scenario analysis & decision support**. Module 4 is built on
-top of the same platform.
+**skills & talent intelligence**, and 3.2.5, **scenario analysis & decision support**, and
+**Module 4 – AI-Powered HR Experience**: 4.2.1, the **HR Copilot**, 4.2.2, **workflow automation**, 4.2.3,
+**decision support**, and 4.2.4, **employee engagement** (surveys and recognition).
 
 The system is a **modular monolith** (AD-1): a Python REST API in `backend/` and a static
 web front end in `frontend/` that only talks to the API (AD-8). See
@@ -22,15 +23,19 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 ├── docs/
 │   ├── requirements.md       functional and non-functional requirements (FR-…, NFR-…)
 │   ├── architecture.md       architectural views, decisions (AD-…) and the ER diagram (section 3.6)
+│   ├── module4_walkthroughs.md  step-by-step guides for the AI features (demo)
 │   ├── quality_attributes.md
 │   └── stakeholders.md
 ├── backend/                  REST API (FastAPI + SQLAlchemy + SQLite)
 │   ├── config.yaml           business rules: working hours, leave types, tax rates (NFR-MOD-01)
+│   ├── .env.example          template for .env with the key of the language model provider
 │   ├── pyproject.toml        dependencies (uv); requirements.txt is the pip equivalent
+│   ├── workflows/            workflow definitions of Module 4 (YAML, NFR-MOD-09)
+│   ├── scripts/              eval_copilot.py: compares language models for the HR Copilot
 │   ├── app/
 │   │   ├── main.py           application factory: routers, event subscriptions, static front end
 │   │   ├── config.py, database.py, errors.py, pagination.py
-│   │   ├── seed.py           demo data generator (calls seed_talent.py and seed_analytics.py)
+│   │   ├── seed.py           demo data generator (calls seed_talent.py, seed_analytics.py and seed_ai.py)
 │   │   ├── platform/         auth, users, audit, notifications, events, privacy, health
 │   │   ├── core_hr/          Module 1
 │   │   │   ├── organization/ departments and positions
@@ -47,18 +52,25 @@ web front end in `frontend/` that only talks to the API (AD-8). See
 │   │   │   ├── performance/  review cycles, goals, appraisals, 360° and continuous feedback
 │   │   │   ├── learning/     trainings, enrollments, skill gaps and recommendations
 │   │   │   └── career/       career paths, 9-box talent review, succession planning
-│   │   └── analytics/        Module 3
-│   │       ├── dashboard/    HR analytics dashboard: scope and privacy (service.py), formulas (kpis.py)
-│   │       ├── business/     monthly business figures (revenue) for productivity
-│   │       ├── planning/     workforce plans and the forecast: models (forecast.py), measurement and recommendations (service.py)
-│   │       ├── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
-│   │       ├── skills/       skills intelligence: gaps, matching and development (matching.py), targets and suggestions (service.py)
-│   │       └── scenarios/    scenario analysis: simulation (simulation.py), impact, decision support and decisions (service.py)
+│   │   ├── analytics/        Module 3
+│   │   │   ├── dashboard/    HR analytics dashboard: scope and privacy (service.py), formulas (kpis.py)
+│   │   │   ├── business/     monthly business figures (revenue) for productivity
+│   │   │   ├── planning/     workforce plans and the forecast: models (forecast.py), measurement and recommendations (service.py)
+│   │   │   ├── attrition/    attrition prediction: pipeline (pipeline.py), features and model (features.py, model.py), risks and retention actions (service.py)
+│   │   │   ├── skills/       skills intelligence: gaps, matching and development (matching.py), targets and suggestions (service.py)
+│   │   │   └── scenarios/    scenario analysis: simulation (simulation.py), impact, decision support and decisions (service.py)
+│   │   └── ai/               Module 4
+│   │       ├── llm/          gateway to the language model: clients, redaction, offline rules, prompts
+│   │       ├── copilot/      HR Copilot: policy search, tools by role, actions with confirmation
+│   │       ├── workflows/    workflow engine, background ticker, upload of medical reports
+│   │       ├── decisions/    memos from existing scores, human decisions, oversight report
+│   │       └── engagement/   anonymous surveys, recognition programs, engagement dashboard
 │   └── tests/                automated tests (pytest)
 │       ├── platform/         platform requirements
 │       ├── core_hr/          Module 1 requirements
 │       ├── talent/           Module 2 requirements
 │       ├── analytics/        Module 3 requirements
+│       ├── ai/               Module 4 requirements (no real language model)
 │       ├── test_architecture.py   endpoint protection and module boundaries
 │       └── test_performance.py    5,000-employee performance tests
 └── frontend/                 HTML pages, assets/css/app.css, assets/js (Alpine.js; charts.js draws the SVG charts)
@@ -79,7 +91,7 @@ uv sync
 uv run uvicorn app.main:app --reload
 ```
 
-Open <http://localhost:8000>. On the first start the database `backend/hrm.db` is created
+Open <http://localhost:8000>. On the first start the database named in `config.yaml` is created
 with one administrator: `admin@hrm.local` / `admin12345`. The API documentation is at
 <http://localhost:8000/docs>.
 
@@ -101,7 +113,8 @@ and bonuses, approved payroll runs up to the month before last, HR requests, the
 data with two years of recruitment history, monthly revenue figures, and workforce plans (one approved,
 one draft) with three signed hires and a resignation for next month, two attrition model runs
 (last month's and today's) with retention actions, four strategic skill targets with a role suggestion, and four
-workforce scenarios (one waiting for a decision, a draft, an accepted and a rejected one). Exits, overtime, sick days, pay, raises and ratings are
+workforce scenarios (one waiting for a decision, a draft, an accepted and a rejected one), and for Module 4 company policies,
+workflow requests, recommendations, surveys and recognition programs. Exits, overtime, sick days, pay, raises and ratings are
 generated so that people who leave show the usual warning signs before they go. The script refuses to
 write to a database that already has employees.
 
@@ -110,9 +123,8 @@ cd backend
 uv run python -m app.seed --database sqlite:///./demo.db
 ```
 
-To start the server on that database, set `database_url: "sqlite:///./demo.db"` in
-`config.yaml` (or seed the default `hrm.db` before the first start). All demo accounts use
-the password `demo12345`:
+`config.yaml` uses this database (`database_url: "sqlite:///./demo.db"`). Seed it before the first start, or delete
+the file and seed it again. All demo accounts use the password `demo12345`:
 
 | Account | Roles | Person |
 |---|---|---|
@@ -251,6 +263,76 @@ day the demo data was seeded):
    freeze, moving people or merging departments, a raise, a pay adjustment, a bonus, a retention programme or a
    training. **Export CSV** downloads a saved scenario's impact (audited). Managers and employees have no access.
 
+### Demo of the AI features (Module 4)
+
+A database that was seeded before Module 4 has no policies, workflows, memos or surveys. To seed it again, stop the
+server and delete `backend/demo.db` (everything entered there is lost), then run the seed command above.
+
+**Step-by-step guides for every feature** are in [docs/module4_walkthroughs.md](docs/module4_walkthroughs.md).
+
+**Demo settings.** To show an escalation within about a minute, set `ai.workflows.tick_seconds: 10` in `config.yaml` and
+`timeout: 1m` in the step `manager_approval` of `backend/workflows/equipment_access.yaml`, then restart the server. Only
+new requests use the short deadline. Afterwards restore `30` and `2d` and restart again.
+
+### Language model (Module 4)
+
+**Groq (default).** Copy the template and fill in the key from <https://console.groq.com/keys>:
+
+```
+cd backend
+copy .env.example .env          (Linux/macOS: cp .env.example .env)
+```
+
+```
+GROQ_API_KEY=gsk_...
+```
+
+`backend/.env` is ignored by git; never commit it. You can set the environment variable `GROQ_API_KEY` instead; it
+wins over the file. Restart the server after a change. **Without a key the AI features run in offline mode**: rules
+and the policy search answer instead of a model, and the Copilot page says *Basic mode*. Nothing is sent anywhere.
+
+**Other models.** All settings are in `config.yaml` under `ai.llm`; restart the server after a change:
+
+| Key | Meaning |
+|---|---|
+| `provider` | `groq`, `local` (a server of your own) or `fake` (offline mode, even with a key) |
+| `tasks.<task>.model` | the model for `copilot`, `extraction` (medical reports), `explanation` (memos) and `sentiment` (surveys) |
+| `fallback_model` | used when the model of a task fails or no longer exists; `null`: none |
+| `reasoning_effort` | per model, how much it thinks before it answers; models that are not listed get no such setting |
+| `groq_base_url`, `local_base_url` | address of the server |
+| `timeout_seconds`, `total_seconds` | time limit of one attempt and of all attempts together |
+| `log_payloads` | `true` prints the redacted text that is sent to the model (development only) |
+
+**On-premise.** Any server with the chat-completions protocol ("OpenAI-compatible") works, e.g. vLLM or
+[Ollama](https://ollama.com). With Ollama and a small Qwen model (about 7 GB):
+
+```
+ollama pull qwen3.5:9b
+ollama serve                    (not needed if the Ollama app is running)
+```
+
+Change these keys in `config.yaml`, and leave the others as they are:
+
+```yaml
+ai:
+  llm:
+    provider: local
+    local_base_url: "http://localhost:11434/v1"
+    tasks:
+      copilot: {model: "qwen3.5:9b", max_output_tokens: 700}
+      extraction: {model: "qwen3.5:9b", max_output_tokens: 700}
+      explanation: {model: "qwen3.5:9b", max_output_tokens: 700}
+      sentiment: {model: "qwen3.5:9b", max_output_tokens: 1500}
+    fallback_model: null
+    reasoning_effort: {"qwen3.5:9b": "none"}
+    timeout_seconds: 60
+    total_seconds: 90
+```
+
+The longer time limits are for the first question, when Ollama loads the model, and for computers without a GPU.
+`qwen3.8:27b` (about 18 GB) is the same model family and size as the default on Groq. No key is needed, and no text
+leaves your network; this is the recommended setup for real medical reports.
+
 ### Configuration
 
 Business rules live in `backend/config.yaml`: the standard working day, the default leave
@@ -261,19 +343,42 @@ attrition model (training period, risk horizon, risk bands, penalty, folds, mini
 are not voluntary), skills intelligence (readiness bands, expert level, minimum experts, shortage threshold,
 readiness aim, age of a stale assessment) and scenario analysis (cost of a hire and of a layoff in months of pay,
 training cost, overtime absorption, revenue lost to unfilled work, maximum changes, sensitivity ranges).
-Secrets are read from environment variables: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_KEY` and
-`HRM_ADMIN_PASSWORD`.
+The `ai` section has the language model (see above), the Copilot, the workflow ticker, decision support and the minimum
+number of survey responses.
+Secrets are read from environment variables or `backend/.env`: `HRM_SECRET_KEY`, `HRM_ENCRYPTION_KEY`,
+`HRM_ADMIN_PASSWORD` and `GROQ_API_KEY`.
 
 ## Running the tests
 
 ```
 cd backend
-uv run pytest                    # all tests (about 75 seconds)
+uv run pytest                    # all tests
 uv run pytest -m "not perf"      # without the 5,000-employee performance tests
 uv run pytest tests/core_hr      # one area
 uv run pytest tests/talent       # Module 2
 uv run pytest tests/analytics    # Module 3
+uv run pytest tests/ai           # Module 4 (never calls a real language model)
 ```
 
 Test names start with the requirement they verify, e.g.
 `test_fr_core_11_draft_is_recalculated_and_approved_run_is_locked` (NFR-TST-01).
+
+### Evaluating the HR Copilot
+
+This script asks a real language model 25 fixed questions (policies, own data, unanswerable questions, data of other
+people, prompt injection and actions) and measures how many answers are correct, the response times and the tokens per
+second. It uses a fictional company in memory, never your database.
+
+```
+cd backend
+uv run python -m scripts.eval_copilot --offline      # dry run with the offline rules, sends nothing
+uv run python -m scripts.eval_copilot                # the Copilot's model and the fallback model of config.yaml
+```
+
+| Option | Meaning |
+|---|---|
+| `--model NAME` | evaluate this model of the configured provider instead; repeat it to compare several |
+| `--delay SECONDS` | pause between questions (default 15, for the rate limit of Groq's free plan; use 0 for your own server) |
+| `--output FILE` | the Markdown report (default `copilot_evaluation.md` in the current folder; an existing file is overwritten) |
+
+With the default pause, two models take about a quarter of an hour. Run it again after changing a model or a prompt.
