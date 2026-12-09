@@ -231,3 +231,6 @@ __marimo__/
 backend/*.db
 backend/uploads/
 backend/*.db.bak*
+
+# Browser QA (local only)
+qa/

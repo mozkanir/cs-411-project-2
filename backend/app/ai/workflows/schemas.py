@@ -69,6 +69,7 @@ class InstanceOut(BaseModel):
     id: int
     workflow_key: str
     workflow_name: str
+    summary: str | None         # the first short answers of the form, e.g. "Monitor · 27 inch"
     requester_name: str
     status: InstanceStatus
     step_title: str | None      # the step it waits for

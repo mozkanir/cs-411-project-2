@@ -98,6 +98,16 @@ def test_fr_ai_13_fields_are_read_offline_too(company, as_person, upload):
     assert document["extracted"]["issuer"] == "Ankara City Hospital"
 
 
+@pytest.mark.parametrize("examined", [FIRST - timedelta(days=4), FIRST])
+def test_fr_ai_13_an_examination_date_is_not_taken_for_the_rest_period(company, as_person, upload, examined):
+    as_person(company.dev)
+    report = (f"Kordon Medical Centre\nMedical report\n\nExamination date: {german(examined)}\n"
+              f"Diagnosis: acute gastroenteritis (A09)\n"
+              f"Rest is recommended from {german(FIRST)} to {german(LAST)} (3 days).\n")
+    extracted = upload(report.encode())["extracted"]
+    assert (extracted["start_date"], extracted["end_date"], extracted["rest_days"]) == (str(FIRST), str(LAST), 3)
+
+
 @pytest.mark.parametrize("said", ["not JSON", '{"start_date": "soon"}', '{"rest_days": -4}', '["a list"]'])
 def test_fr_ai_13_invalid_output_of_the_model_is_replaced_by_the_rules(company, as_person, upload, model, said):
     as_person(company.dev)

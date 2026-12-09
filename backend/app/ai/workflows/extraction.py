@@ -99,23 +99,29 @@ def read_sick_note(db: Session, llm: LLMGateway, user, text: str) -> tuple[SickN
 def offline(messages, _tools, _response_format) -> LLMReply:
     """The same fields without a language model."""
     fields, issued = SickNoteFields(), None
-    found: list[date] = []
+    rest: list[date] = []   # dates on a line about the rest period ("rest … from 07.12.2026 to 09.12.2026")
+    other: list[date] = []  # any other date, e.g. of the examination
     for line in messages[-1]["content"].splitlines():
         folded = fold(line)
         if line.startswith("Issuer: "):
             fields.issuer = fields.issuer or re.sub(r"^(issued by|hospital|clinic)\s*:\s*", "", line[8:], flags=re.I)
             continue
         dates = find_dates(folded, date.today())
+        days = _DAYS.search(folded)
         if _ISSUED.search(folded) and len(dates) == 1:
             issued = issued or dates[0]
+        elif _REST.search(folded) or days:
+            rest += dates
         else:
-            found += dates
-        if (days := _DAYS.search(folded)) and fields.rest_days is None and 1 <= int(days[1]) <= 365:
+            other += dates
+        if days and fields.rest_days is None and 1 <= int(days[1]) <= 365:
             fields.rest_days = int(days[1])
+    # The period comes from the rest line; other dates only complete it, so an earlier examination date is not
+    # taken for the first or the last day.
+    found = rest + [d for d in other if d not in rest]
     if found:
         fields.start_date = found[0]
-        if len(found) > 1 and found[1] >= found[0]:
-            fields.end_date = found[1]
+        fields.end_date = next((d for d in found[1:] if d >= found[0]), None)
     elif issued and fields.rest_days:
         fields.start_date = issued
     return LLMReply(text=fields.model_dump_json())

@@ -84,8 +84,9 @@ request is meant.
    *You see "Request sent", and under **My requests** the request waits for Kerem Demir.*
 3. Sign in as `manager@hrm.demo` / `demo12345`. Open **Notifications**.
    *You see "A decision is needed".*
-4. Open **Workflows**, tab **To decide**. Click **Decide** on the monitor request of Deniz Kaya (the seeded request for
-   system access is there, too), then **Approve**. *The request leaves the list.*
+4. Open **Workflows**, tab **To decide**. Two rows say "Equipment & system access" from Deniz Kaya: the seeded request
+   for system access and the new one, "Monitor · 27 inch". Click **Decide** on the new one, then **Approve**.
+   *The request leaves the list.*
 5. Sign in as `admin@hrm.local` / `admin12345` (IT). Open **Workflows** → **To decide** → **Decide** on the request, then
    **Provided**. *The request moves on to HR. A notification had announced it here, too.*
 6. Sign in as `hr@hrm.demo` / `demo12345`. Open **Workflows** → **To decide** → **Decide** on the request, then
@@ -170,11 +171,12 @@ Rest is recommended from MONDAY to WEDNESDAY (3 days).
    sent before this click.*
 3. Sign in as `hr@hrm.demo` / `demo12345`. Open **Workflows** → **To decide** → **Decide** on the request of Deniz Kaya
    ("Compare the dates with the medical report"). **Open the medical report** shows the file; every access is recorded.
-   Click **Approve**. *The status is "Completed".*
-4. Sign in as `manager@hrm.demo` / `demo12345`. Open **Time → Leave & attendance**. *A normal sick leave request of Deniz
-   Kaya for these three days is waiting for a decision. The manager sees neither the file nor a diagnosis.* Click
-   **Approve** and confirm.
-5. Sign in as `employee@hrm.demo` / `demo12345`. Open **Time → Time & leave**. *The sick leave is approved.*
+   Click **Approve**. *The status is "Completed": the workflow created a normal sick leave request. It is not approved
+   yet; like every leave request, it goes to the manager.*
+4. Sign in as `manager@hrm.demo` / `demo12345`. Open **Time → Leave & attendance**. *The sick leave of Deniz Kaya for
+   these three days has the status "Pending". The manager sees neither the file nor a diagnosis.* Click **Approve** and
+   then **Approve** in the dialog "Approve leave".
+5. Sign in as `employee@hrm.demo` / `demo12345`. Open **Time → Time & leave**. *The sick leave is "Approved".*
 
 **What this shows:** data minimisation, and people who check the extracted data before it is used.
 
@@ -225,7 +227,9 @@ Rest is recommended from MONDAY to WEDNESDAY (3 days).
    **Prepare recommendation**. Click **Reject**, write a **Reason** and click **Save decision**.
 6. Open the tab **Oversight**. *After steps 1 to 5 of a fresh database: 12 memos, 3 to decide, 4 accepted, 3 decided
    differently and 2 rejected. A very high "Followed" figure would be a sign that people accept without checking.*
-7. Sign in as `executive@hrm.demo` / `demo12345`. **Decision support** shows only the oversight numbers, no memo.
+7. Sign in as `executive@hrm.demo` / `demo12345`. Open **Decision support** → **Oversight**. *Selin sees the numbers of
+   the whole company, but no memo of other people. She also manages a team, so the tab **Recommendations** offers her
+   questions about her own team; as an executive alone she would see only the oversight.*
 
 **What these roles must not see:**
 

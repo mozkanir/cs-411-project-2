@@ -181,9 +181,21 @@ def _waiting_for(step: WorkflowStep | None) -> str | None:
     return step.assignee_name or (role_name(step.assignee_role) if step.assignee_role else None)
 
 
+def _short(instance: WorkflowInstance) -> str | None:
+    """The first two short answers of the form, so that requests of one workflow can be told apart in a list:
+    "Monitor · 27 inch", "7 Dec 2026 – 9 Dec 2026". Free text (the reason) is left out. The list is shown only to
+    people who may open the request, and they see these fields there anyway."""
+    definition, labels = engine.definition_of(instance), engine.labels_of(instance)
+    shown = [f for f in definition.fields if f.type not in ("long_text", "boolean") and labels.get(f.name)][:2]
+    if not shown:
+        return None
+    separator = " – " if all(f.type == "date" for f in shown) else " · "
+    return separator.join(labels[f.name] for f in shown)[:120]
+
+
 def _summary(instance: WorkflowInstance, waiting: WorkflowStep | None) -> dict:
     return dict(id=instance.id, workflow_key=instance.workflow_key, workflow_name=instance.workflow_name,
-                requester_name=instance.requester_name, status=instance.status,
+                summary=_short(instance), requester_name=instance.requester_name, status=instance.status,
                 step_title=waiting.title if waiting else None, waiting_for=_waiting_for(waiting),
                 due_at=waiting.due_at if waiting else None, escalated=bool(waiting and waiting.escalated),
                 created_at=instance.created_at, finished_at=instance.finished_at)

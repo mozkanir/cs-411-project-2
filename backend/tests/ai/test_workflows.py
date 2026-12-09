@@ -288,6 +288,17 @@ def test_fr_ai_10_only_the_people_involved_see_a_workflow(client, company, as_pe
     assert client.get(url).status_code == 200  # still visible after the decision
 
 
+def test_fr_ai_10_lists_tell_requests_of_one_workflow_apart(client, company, as_person, start):
+    as_person(company.dev)
+    start()
+    start(item="Monitor", details="27 inch", needed_by="2030-01-15", reason="A second screen")
+    mine = client.get("/api/workflows/instances").json()["items"]
+    assert [i["summary"] for i in mine] == ["Monitor · 27 inch", "Laptop · 14 inch"]  # newest first, no reason
+    as_person(company.lead)
+    assert sorted(i["summary"] for i in client.get("/api/workflows/inbox").json()) \
+        == ["Laptop · 14 inch", "Monitor · 27 inch"]
+
+
 def test_fr_ai_10_a_requester_with_the_role_of_the_approver_is_skipped(client, make_user, login, install, start):
     install(SIMPLE.replace("[employee]", "[hr]"))
     make_user("hr1@hrm.local", "hr")

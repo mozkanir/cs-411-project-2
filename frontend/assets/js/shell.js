@@ -142,8 +142,17 @@ const NAV = [
   },
 ];
 
-/* The session request starts immediately; pages await `window.session`. */
-window.session = api.get('/api/auth/me');
+/* The session request starts immediately; pages await `window.session`.
+   Pages can require roles with <body data-roles="admin">. Without them, go home; the promise then never
+   resolves, so the page makes no requests it is not allowed to make. */
+window.session = api.get('/api/auth/me').then((user) => {
+  const required = (document.body.dataset.roles || '').split(',').filter(Boolean);
+  if (required.length && !user.roles.some((r) => required.includes(r))) {
+    location.replace('/');
+    return new Promise(() => {});
+  }
+  return user;
+});
 
 document.addEventListener('alpine:init', () => {
   Alpine.store('session', {
@@ -174,12 +183,6 @@ document.addEventListener('alpine:init', () => {
   });
 
   window.session.then((user) => {
-    // Pages can require roles with <body data-roles="admin">. Without them, go home.
-    const required = (document.body.dataset.roles || '').split(',').filter(Boolean);
-    if (required.length && !user.roles.some((r) => required.includes(r))) {
-      location.replace('/');
-      return;
-    }
     Alpine.store('session').user = user;
     Alpine.store('session').refreshUnread();
   });

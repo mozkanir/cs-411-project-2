@@ -12,6 +12,7 @@
   <style>
     .wf-title b { display: block; font-weight: 650; }
     .wf-title small { color: var(--ink-3); }
+    .wf-summary { display: block; font-size: 13px; color: var(--ink-2); }
     .steps { list-style: none; margin: 0; padding: 0; }
     .steps li { position: relative; padding: 0 0 18px 26px; }
     .steps li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); }
@@ -64,7 +65,7 @@
         <thead><tr><th>Request</th><th x-show="tab !== 'mine'">From</th><th>Current step</th><th>Status</th><th class="right"></th></tr></thead>
         <tbody><template x-for="w in rows()" :key="w.id">
           <tr>
-            <td class="wf-title"><b x-text="w.workflow_name"></b><small x-text="`started ${fmt.ago(w.created_at)}`"></small></td>
+            <td class="wf-title"><b x-text="w.workflow_name"></b><span class="wf-summary" x-show="w.summary" x-text="w.summary"></span><small x-text="`started ${fmt.ago(w.created_at)}`"></small></td>
             <td x-show="tab !== 'mine'" x-text="w.requester_name"></td>
             <td class="wf-title"><span x-text="w.step_title || '—'"></span>
               <small x-show="w.waiting_for || w.due_at" x-text="[w.waiting_for && `waits for ${w.waiting_for}`, w.due_at && `until ${fmt.dateTime(w.due_at)}`].filter(Boolean).join(' · ')"></small></td>
