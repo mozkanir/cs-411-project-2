@@ -29,14 +29,14 @@ Measurable targets for each attribute are defined as non-functional requirements
     
 ### 2. Data Privacy
 
-**Rationale:** Personal data must be processed in compliance with data protection laws (KVKK / GDPR), which is a key expectation of the Data Protection Officer. Unlike security, which asks *who can access the system*, privacy asks *how personal data is handled* once it is accessed.
+**Rationale:** Personal data must be processed in compliance with data protection laws (KVKK / GDPR), which is a key expectation of employees and the customer. Unlike security, which asks *who can access the system*, privacy asks *how personal data is handled* once it is accessed.
 
 **How we achieve it:**
 - Sensitive fields (national ID, IBAN, salary) are encrypted at rest in the database.
 - Every access to personal data is recorded in an audit log.
 - Analytics and machine learning features work on anonymized or aggregated data.
 - Sensitive values are masked in the user interface (e.g. `TR** **** 1234`).
-- Data of former employees and rejected candidates is anonymized after a retention period.
+- Data of rejected candidates is anonymized after a retention period.
 
 ### 3. Performance
 
@@ -45,8 +45,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 **How we achieve it:**
 - Database indexes on frequently queried fields and pagination for all lists.
 - Dashboard metrics are calculated with aggregate database queries and a few bulk service calls per request, instead of one query per employee (AD-15).
-- Heavy operations (payroll runs, model training) do not block user requests.
-- Response times are measured with load tests on a generated dataset.
+- Response times are measured with automated performance tests on a generated dataset of 5,000 employees.
 
 ### 4. Reliability
 
@@ -55,7 +54,7 @@ Measurable targets for each attribute are defined as non-functional requirements
 **How we achieve it:**
 - Database transactions for critical operations (payroll runs, approvals), so that no operation is left half-completed.
 - Consistent validation and error handling across all modules.
-- A health-check endpoint and a database backup script.
+- A health-check endpoint that reports the status of the application and the database.
 - Graceful degradation: if an AI component fails, the rest of the system keeps working (e.g. the HR Copilot switches to a fallback model and then to offline rules).
 
 ### 5. Usability

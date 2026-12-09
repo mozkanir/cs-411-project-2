@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor R as Recruiter
+    participant REC as talent.recruitment
+    participant EMP as core_hr.employees
+    participant BUS as Event bus
+    participant ONB as talent.onboarding
+    participant NOT as notifications
+    participant DB as Database
+    R->>REC: POST /api/applications/{id}/hire
+    REC->>DB: stage = hired, seat filled
+    REC->>EMP: create_employee(...)
+    EMP->>DB: employee, account, job history
+    EMP->>BUS: publish employee.hired
+    BUS->>ONB: create onboarding checklist
+    BUS->>NOT: notify manager and task owners
+    EMP->>DB: commit (all steps together)
+    REC-->>R: 201 Created

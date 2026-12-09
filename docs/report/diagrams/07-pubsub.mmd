@@ -1,0 +1,10 @@
+graph LR
+    classDef accent fill:#d7f75b,stroke:#0e0f12,color:#0e0f12
+    CORE["core_hr"] -- "employee.hired<br/>leave.requested<br/>payroll.approved" --> BUS(("Event bus")):::accent
+    TAL["talent"] -- "application.submitted<br/>review.completed" --> BUS
+    ANL["analytics"] -- "scenario.submitted<br/>role.suggested" --> BUS
+    AI["ai"] -- "document.verified<br/>workflow.finished" --> BUS
+    BUS --> NOT["platform.notifications"]
+    BUS --> ONB["talent.onboarding"]
+    BUS --> WF["ai.workflows"]
+    BUS --> USR["platform.users"]

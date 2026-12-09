@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Report diagrams in `docs/report/`: ten PNG figures for the architecture section of the report (overview, decomposition, uses, layered, data model, client-server, publish-subscribe, pipe-and-filter, hiring sequence, deployment), rendered from the Mermaid sources in `docs/report/diagrams/` with one shared style (`config.json`).
+- Product name and logo **HR+**: transparent web versions in `frontend/assets/brand/` (`logo-light.png` for light backgrounds, `logo-dark.png` for dark ones, `symbol.png`, a 32 px favicon and an apple-touch icon), made from the original files in `docs/brand/`. The logo replaces the old placeholder mark in the sidebar, on the sign-in page and on the careers page; every page has the favicon and an "· HR+" title.
+- Report screenshots in `docs/report/screenshots/`, taken from the demo data.
 - **Phase 0 – Project skeleton**
   - Back-end project in `backend/`, managed with uv (Python 3.12): `pyproject.toml`, `uv.lock`, and a generated `requirements.txt` for installing with pip.
   - `config.yaml` with business rules and validated defaults: 8-hour working day; Annual (14 days), Sick (10 days) and Unpaid leave; income tax and social security rates (NFR-MOD-01, AD-7).
@@ -186,6 +189,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Static front-end files are sent with `Cache-Control: no-cache`, so browsers use a new version of a page, script or style sheet right away.
 
 ### Changed
+- `docs/stakeholders.md` lists only the stakeholders that the system serves, each mapped to a role: Customer Organization, Data Protection Officer and Development Team were removed, and reviewing the audit log was added to the System Administrator.
+- `docs/quality_attributes.md` describes only tactics that exist in the code: the backup script, non-blocking heavy operations and the anonymization of former employees were removed.
 - Install view in `docs/architecture.md` now lists the uv files and `CHANGELOG.md`.
 - AD-5 in `docs/architecture.md`: the front end uses its own design system instead of Bootstrap.
 - Timestamps are always returned in UTC with time zone information.

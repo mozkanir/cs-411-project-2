@@ -1,0 +1,15 @@
+graph TD
+    classDef accent fill:#d7f75b,stroke:#0e0f12,color:#0e0f12
+    APP["HR+"]:::accent
+    APP --> FE["frontend"]
+    APP --> BE["backend"]
+    BE --> PLT["platform"]
+    BE --> CORE["core_hr"]
+    BE --> TAL["talent"]
+    BE --> ANL["analytics"]
+    BE --> AI["ai"]
+    PLT --> P["auth · users · audit<br/>notifications · events"]
+    CORE --> C["employees · organization<br/>attendance · leave<br/>payroll · requests · team"]
+    TAL --> T["competencies · recruitment<br/>onboarding · performance<br/>learning · career"]
+    ANL --> A["dashboard · business<br/>planning · attrition<br/>skills · scenarios"]
+    AI --> I["llm · copilot · workflows<br/>decisions · engagement"]

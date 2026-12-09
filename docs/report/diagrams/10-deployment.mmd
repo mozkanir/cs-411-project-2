@@ -1,0 +1,15 @@
+graph LR
+    classDef ext fill:#ffffff,stroke:#0e0f12,stroke-dasharray:4 3
+    subgraph UD["User device"]
+        B["Web browser<br/>front-end pages"]
+    end
+    subgraph AS["Application server"]
+        U["Uvicorn + FastAPI<br/>REST API and static files"]
+        V[("SQLite file and<br/>uploaded documents")]
+        CFG["config.yaml<br/>.env secrets"]
+    end
+    L["Language model provider<br/>Groq or customer server"]:::ext
+    B -- "HTTPS" --> U
+    U --> V
+    U --> CFG
+    U -- "HTTPS" --> L

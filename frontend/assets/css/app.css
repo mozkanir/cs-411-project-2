@@ -50,6 +50,7 @@ svg { width: 18px; height: 18px; flex: none; }
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-weight: 800; font-size: 17px; letter-spacing: -0.03em; text-decoration: none; }
+.brand img { display: block; height: 26px; width: auto; }
 .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); display: grid; place-items: center; flex: none; }
 .brand-mark i { width: 12px; height: 12px; border-radius: 4px; background: var(--lime); transform: rotate(45deg); }
 .nav { display: flex; flex-direction: column; gap: 2px; }

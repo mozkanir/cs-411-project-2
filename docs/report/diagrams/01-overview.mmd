@@ -1,0 +1,21 @@
+graph TB
+    classDef accent fill:#d7f75b,stroke:#0e0f12,color:#0e0f12
+    classDef ext fill:#ffffff,stroke:#0e0f12,stroke-dasharray:4 3
+    B["Web front end<br/>all internal roles"]
+    C["Public careers page<br/>candidates"]
+    X["External systems<br/>ERP, accounting"]:::ext
+    subgraph BE["HR+ back end: one FastAPI application, a modular monolith"]
+        API["REST API: routers of all modules<br/>request validation, authentication, role checks"]
+        CORE["Module 1<br/>Core HR"]
+        TAL["Module 2<br/>Talent"]
+        ANL["Module 3<br/>People Analytics"]
+        AI["Module 4<br/>AI & Automation"]
+        PLT["Platform<br/>users and roles · audit log · notifications · event bus"]:::accent
+        API --> CORE & TAL & ANL & AI
+        CORE & TAL & ANL & AI --> PLT
+    end
+    DB[("Database<br/>SQLite, encrypted fields")]
+    LLM["Language model provider<br/>Groq or on-premise"]:::ext
+    B & C & X -- "HTTPS, REST / JSON" --> API
+    BE -- "SQLAlchemy" --> DB
+    AI -- "HTTPS" --> LLM

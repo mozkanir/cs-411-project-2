@@ -208,7 +208,7 @@ document.addEventListener('alpine:init', () => {
     sidebar.classList.add('sidebar');
     sidebar.setAttribute(':class', "{ open: $store.ui && $store.ui.menuOpen }");
     sidebar.innerHTML = `
-      <a class="brand" href="/"><span class="brand-mark"><i></i></span>HRM</a>
+      <a class="brand" href="/"><img src="/assets/brand/logo-light.png" alt="HR+"></a>
       ${sections}
       <a class="me-card ${page === 'account' ? 'active' : ''}" href="/account.html" title="Your account">
         <span class="avatar" :style="{ background: fmt.tint($store.session.user?.full_name) }"

@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Decision support · HRM</title>
+  <title>Decision support · HR+</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
   <style>
     .questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
@@ -88,7 +90,7 @@
           <li><span :class="f.effect" x-text="SIGN[f.effect]" aria-hidden="true"></span><span x-text="f.label"></span><b x-text="f.value"></b></li></template></ul>
         <p x-show="memo.risk" style="margin-top:12px"><span class="chip" :class="AI.riskChip[memo.risk]" x-text="`Attrition: ${AI.risk[memo.risk]?.toLowerCase()}`"></span></p>
         <p class="muted" style="font-size:12.5px; margin-top:14px" x-text="`Order: ${memo.ranking}`"></p>
-        <p class="muted" style="font-size:12.5px" x-text="`Asked by ${memo.created_by_name}, ${fmt.dateTime(memo.created_at)}. ${memo.offline ? 'The text was written from a template.' : 'The text was written by a language model, without names or salaries.'} The figures come from HRM.`"></p>
+        <p class="muted" style="font-size:12.5px" x-text="`Asked by ${memo.created_by_name}, ${fmt.dateTime(memo.created_at)}. ${memo.offline ? 'The text was written from a template.' : 'The text was written by a language model, without names or salaries.'} The figures come from HR+.`"></p>
       </article>
 
       <section class="options">
@@ -103,7 +105,7 @@
           </article>
         </template>
       </section>
-      <article class="card" x-show="!memo.options.length"><div class="empty"><b>No suitable option</b>The data in HRM does not support a recommendation.</div></article>
+      <article class="card" x-show="!memo.options.length"><div class="empty"><b>No suitable option</b>The data in HR+ does not support a recommendation.</div></article>
 
       <article class="card rise" x-show="memo.status === 'pending'">
         <div class="card-head"><h3>Your decision</h3></div>

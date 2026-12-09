@@ -1,0 +1,21 @@
+graph LR
+    classDef ext fill:#ffffff,stroke:#0e0f12,stroke-dasharray:4 3
+    subgraph PT["Presentation tier"]
+        B["Web front end<br/>in the browser"]
+        C["Public careers page<br/>no sign-in"]
+        X["External system"]:::ext
+    end
+    subgraph AT["Application tier"]
+        F["FastAPI REST API<br/>OpenAPI documented"]
+    end
+    subgraph DT["Data tier"]
+        D[("SQLite database")]
+        FS[("Uploaded files")]
+    end
+    L["Language model<br/>provider"]:::ext
+    B -- "REST / JSON,<br/>httpOnly cookie" --> F
+    X -- "REST / JSON" --> F
+    C -- "public endpoints only" --> F
+    F -- "SQL via SQLAlchemy" --> D
+    F --> FS
+    F -- "HTTPS" --> L

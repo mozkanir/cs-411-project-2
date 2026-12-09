@@ -1,0 +1,8 @@
+graph TD
+    classDef accent fill:#d7f75b,stroke:#0e0f12,color:#0e0f12
+    R["router.py<br/>HTTP API, Pydantic schemas,<br/>require_role checks"]
+    S["service.py<br/>business rules, transactions,<br/>audit, events"]:::accent
+    REP["repository.py<br/>queries"]
+    M["models.py<br/>SQLAlchemy entities"]
+    R --> S --> REP --> M
+    S -. "other modules' services<br/>and events only" .-> O["service.py of<br/>another module"]

@@ -1,0 +1,11 @@
+graph LR
+    classDef store fill:#ffffff,stroke:#0e0f12
+    classDef accent fill:#d7f75b,stroke:#0e0f12,color:#0e0f12
+    DB[("Core HR and<br/>Talent services")]:::store --> X["extract<br/>bulk reads"]
+    X --> A["anonymize<br/>pseudonyms"]
+    A --> F["facts<br/>overtime, absence,<br/>pay, ratings"]
+    F --> P["person-months<br/>features"]
+    P --> T["train<br/>logistic regression"]:::accent
+    T --> V["validate<br/>cross-validation,<br/>backtest"]
+    V --> S["score<br/>current employees"]
+    S --> ST[("model runs<br/>and scores")]:::store

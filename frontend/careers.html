@@ -3,16 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Careers · HRM</title>
+  <title>Careers · HR+</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
   <style>
     .careers { max-width: 1120px; margin: 0 auto; padding: 14px; }
     .bar { display: flex; align-items: center; gap: 12px; padding: 8px 6px 18px; }
-    .bar .brand { padding: 0; }
+    .bar .brand { padding: 0; color: var(--ink-3); font-weight: 600; font-size: 15px; letter-spacing: 0; }
     .bar .spacer { flex: 1; }
     .hero { background: var(--dark); color: #fff; border-radius: 28px; padding: 44px 44px 36px; }
     .hero h1 { font-size: 44px; line-height: 1.05; letter-spacing: -0.045em; margin: 0 0 12px; max-width: 640px; }
@@ -38,7 +40,7 @@
 <body>
 <div class="careers" x-data="careersPage()" x-cloak>
   <div class="bar">
-    <a class="brand" href="/careers.html"><span class="brand-mark"><i></i></span>HRM Careers</a>
+    <a class="brand" href="/careers.html"><img src="/assets/brand/logo-light.png" alt="HR+">Careers</a>
     <div class="spacer"></div>
     <template x-if="user">
       <div style="display:flex; gap:8px; align-items:center">

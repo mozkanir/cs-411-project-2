@@ -1,0 +1,69 @@
+erDiagram
+    users ||--o{ user_roles : has
+    users ||--o| employees : "signs in as"
+    departments ||--o{ positions : has
+    departments ||--o{ employees : employs
+    positions ||--o{ employees : "filled by"
+    employees |o--o{ employees : manages
+    employees ||--o{ contracts : has
+    employees ||--o{ leave_requests : submits
+    payroll_runs ||--o{ payslips : contains
+    employees ||--o{ payslips : receives
+    positions ||--o{ job_requisitions : "opened for"
+    job_requisitions ||--o| job_postings : "published as"
+    job_postings ||--o{ applications : receives
+    employees ||--o{ employee_competencies : "assessed in"
+    employees ||--o{ attrition_scores : "scored in"
+    users {
+        string email UK
+        string password_hash "bcrypt"
+    }
+    user_roles {
+        string role
+    }
+    employees {
+        string national_id "enc"
+        string iban "enc"
+        int manager_id FK
+        string status
+    }
+    contracts {
+        string salary "enc"
+        date start_date
+    }
+    leave_requests {
+        date start_date
+        int days
+        string status
+    }
+    payroll_runs {
+        int month
+        string status
+        decimal income_tax_rate
+    }
+    payslips {
+        decimal gross "enc"
+        decimal net "enc"
+    }
+    departments {
+        int parent_id FK
+    }
+    positions {
+        int planned_headcount
+    }
+    job_requisitions {
+        string status
+    }
+    job_postings {
+        string visibility
+    }
+    applications {
+        float match_score
+        string stage
+    }
+    employee_competencies {
+        int level
+    }
+    attrition_scores {
+        float probability
+    }
