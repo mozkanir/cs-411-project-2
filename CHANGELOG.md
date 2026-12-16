@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Report diagrams in `docs/report/`: ten PNG figures for the architecture section of the report (overview, decomposition, uses, layered, data model, client-server, publish-subscribe, pipe-and-filter, hiring sequence, deployment), rendered from the Mermaid sources in `docs/report/diagrams/` with one shared style (`config.json`).
 - Product name and logo **HR+**: transparent web versions in `frontend/assets/brand/` (`logo-light.png` for light backgrounds, `logo-dark.png` for dark ones, `symbol.png`, a 32 px favicon and an apple-touch icon), made from the original files in `docs/brand/`. The logo replaces the old placeholder mark in the sidebar, on the sign-in page and on the careers page; every page has the favicon and an "· HR+" title.
 - Report screenshots in `docs/report/screenshots/`, taken from the demo data.
+- Demo videos for the presentation in `docs/presentation/videos/`: Module 1 hiring (Core HR publishes `employee.hired`, onboarding and notifications react) and privacy (masked values, full view recorded in the audit log). Recorded on a copy of the demo database.
 - **Phase 0 – Project skeleton**
   - Back-end project in `backend/`, managed with uv (Python 3.12): `pyproject.toml`, `uv.lock`, and a generated `requirements.txt` for installing with pip.
   - `config.yaml` with business rules and validated defaults: 8-hour working day; Annual (14 days), Sick (10 days) and Unpaid leave; income tax and social security rates (NFR-MOD-01, AD-7).
