@@ -62,16 +62,16 @@
   </section>
 
   <div class="jobs">
-    <template x-for="job in jobs" :key="job.id">
-      <article class="card job rise" @click="open(job)">
-        <span class="chip" style="align-self:flex-start" x-text="job.department_name"></span>
-        <h3 x-text="job.title"></h3>
-        <div class="meta"><span x-text="job.location || 'Flexible location'"></span>·<span x-text="job.employment_type"></span></div>
+    <template x-for="posting in jobs" :key="posting.id">
+      <article class="card job rise" @click="open(posting)">
+        <span class="chip" style="align-self:flex-start" x-text="posting.department_name"></span>
+        <h3 x-text="posting.title"></h3>
+        <div class="meta"><span x-text="posting.location || 'Flexible location'"></span>·<span x-text="posting.employment_type"></span></div>
         <div class="chips">
-          <template x-for="r in job.requirements.slice(0, 4)" :key="r.competency_id"><span class="chip blue" x-text="r.competency_name"></span></template>
+          <template x-for="r in posting.requirements.slice(0, 4)" :key="r.competency_id"><span class="chip blue" x-text="r.competency_name"></span></template>
         </div>
-        <div class="foot"><span x-text="`Posted ${fmt.ago(job.published_at)}`"></span>
-          <span x-text="job.closes_on ? `Apply by ${fmt.date(job.closes_on)}` : 'Open until filled'"></span></div>
+        <div class="foot"><span x-text="`Posted ${fmt.ago(posting.published_at)}`"></span>
+          <span x-text="posting.closes_on ? `Apply by ${fmt.date(posting.closes_on)}` : 'Open until filled'"></span></div>
       </article>
     </template>
   </div>

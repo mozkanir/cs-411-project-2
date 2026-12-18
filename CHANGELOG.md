@@ -184,6 +184,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Documentation: four broken Mermaid code fences in the Module 3 sections of `docs/architecture.md` (3.2, 4.8 and 4.9) are repaired; the diagrams are unchanged.
 
 ### Fixed
+- Careers page: clicking a job card opens the job again. The loop variable of the cards had the same name as the open job (`job`), so the click set the wrong one and the window stayed hidden; only direct links (`?job=1`) worked.
 - Dates taken from UTC timestamps use the local day, like the rest of the system: the day a role was suggested (skills intelligence) and the day a performance rating became known (attrition model) were a day early between midnight and 03:00 local time.
 - Searching people ignores case and Turkish letters ("celik", "çelik" and "ÇELİK" all find "Çelik"), and lists sort Ç, Ö, Ş, … with their base letter instead of after Z. SQLite's `lower()` only handles ASCII, so a `fold()` SQL function is registered on every connection and used by the employee, user and payslip searches.
 - The person picker shows up to 20 matches with a "N more" hint, so a common first name no longer hides people, and its list is no longer cut off by the card around it.
